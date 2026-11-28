@@ -8,6 +8,9 @@ export default defineConfig({
     plugins: [tailwindcss()],
   }),
   manifest: {
+    // Fixed RSA public key so unpacked installs across multiple devices share the exact
+    // same Chrome Extension ID (gpbbbfhdglcbbkeanhfbiickicmmeonl) and can use chrome.storage.sync.
+    key: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4tMrjs/nHgJeaHNco5TganPvNCzqF3m49S9z4vKLxO1iQdcaJe27hJh8A73Ju94MtMSUXP5DkIZtKblseKLpeFa0BIkscr8hQa6eENWZRIJe1QvLKBjcyo4/21pGlRXPhbeAybhnulXhC+MdFu1ots/NL0SquNum5PFePTaOXOMPKLNPFOFSckTzqdkRB7ZGRtR2mKh4RN5spbI/IkZWddQ3NGfV+5UzY6M7LfOWqTXgxCpZsfnXHJrCOxg0P6bB7Edr6PAdAW7leIzTmB0l/P0atgl5C8+lu43dxEuILmJt911iOOfCHvVEiWVfNqXgmyQ/J0KUdeZ7PSS+jAqyPwIDAQAB',
     name: 'AT Pet',
     description: '本地 AI 注意力过滤与伴生数字宠物（B 站 / 小红书 / 抖音网页版）',
     permissions: ['storage', 'offscreen'],
@@ -17,8 +20,10 @@ export default defineConfig({
       '*://*.bilivideo.com/*',
       '*://*.bilivideo.cn/*',
       'https://huggingface.co/*',
+      'https://*.huggingface.co/*',
       'https://*.hf.co/*',
       'https://hf-mirror.com/*',
+      'https://*.hf-mirror.com/*',
       'https://bsbsb.top/*',
     ],
     content_security_policy: {

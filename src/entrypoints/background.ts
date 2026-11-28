@@ -57,18 +57,42 @@ async function ensureOffscreenDocument(): Promise<void> {
   await creatingOffscreen;
 }
 
+async function sendToOffscreen<T = unknown>(
+  message: Record<string, unknown>,
+  maxAttempts = 5,
+): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    await ensureOffscreenDocument();
+    try {
+      return (await browser.runtime.sendMessage({
+        ...message,
+        target: 'offscreen',
+      })) as T;
+    } catch (err) {
+      lastErr = err;
+      // Newly created offscreen document may still be parsing its 960KB module bundle
+      // before registering runtime.onMessage; back off briefly and retry.
+      if (attempt < maxAttempts - 1) {
+        await new Promise((r) => setTimeout(r, 150 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastErr;
+}
+
 async function pullFromChromeSync(): Promise<{ pulledVectors: number; pulledBgm: number }> {
   if (!browser.storage?.sync) return { pulledVectors: 0, pulledBgm: 0 };
   try {
     const raw = (await browser.storage.sync.get(getAllSyncKeys())) as Record<string, unknown>;
     const snapshot = unpackSyncSnapshot(raw);
     if (!snapshot) return { pulledVectors: 0, pulledBgm: 0 };
-    await ensureOffscreenDocument();
-    const res = (await browser.runtime.sendMessage({
+    const res = await sendToOffscreen<
+      { ok?: boolean; pulledVectors?: number; pulledBgm?: number } | undefined
+    >({
       type: 'APPLY_SYNC_SNAPSHOT',
       snapshot,
-      target: 'offscreen',
-    })) as { ok?: boolean; pulledVectors?: number; pulledBgm?: number } | undefined;
+    });
     return {
       pulledVectors: res?.pulledVectors ?? 0,
       pulledBgm: res?.pulledBgm ?? 0,
@@ -79,14 +103,21 @@ async function pullFromChromeSync(): Promise<{ pulledVectors: number; pulledBgm:
   }
 }
 
-async function pushToChromeSync(): Promise<{ syncedVectors: number; syncedBgm: number }> {
+async function pushToChromeSync(
+  options: { pullBeforePush?: boolean } = {},
+): Promise<{ syncedVectors: number; syncedBgm: number }> {
   if (!browser.storage?.sync) return { syncedVectors: 0, syncedBgm: 0 };
   try {
-    await ensureOffscreenDocument();
-    const res = (await browser.runtime.sendMessage({
+    // Always merge remote changes before pushing so a fresh/stale device never
+    // overwrites another device's cloud snapshot.
+    if (options.pullBeforePush !== false) {
+      await pullFromChromeSync();
+    }
+    const res = await sendToOffscreen<
+      { ok?: boolean; snapshot?: SyncSnapshot } | undefined
+    >({
       type: 'GET_SYNC_SNAPSHOT',
-      target: 'offscreen',
-    })) as { ok?: boolean; snapshot?: SyncSnapshot } | undefined;
+    });
     if (!res?.ok || !res.snapshot) return { syncedVectors: 0, syncedBgm: 0 };
 
     const { items, chunkCount, bgmChunkCount } = packSyncSnapshot(res.snapshot);
@@ -159,7 +190,7 @@ export default defineBackground(() => {
       (async () => {
         try {
           const { pulledVectors, pulledBgm } = await pullFromChromeSync();
-          const { syncedVectors, syncedBgm } = await pushToChromeSync();
+          const { syncedVectors, syncedBgm } = await pushToChromeSync({ pullBeforePush: false });
           const res: SyncNowResponse = {
             ok: true,
             syncedVectors,
@@ -189,6 +220,7 @@ export default defineBackground(() => {
       'SPIT_ITEM',
       'UNDO_FEED',
       'GET_STATUS',
+      'RETRY_MODEL_LOAD',
       'UPDATE_CONFIG',
       'ADD_RULE',
       'REMOVE_RULE',
@@ -203,11 +235,7 @@ export default defineBackground(() => {
 
     (async () => {
       try {
-        await ensureOffscreenDocument();
-        const result = await browser.runtime.sendMessage({
-          ...message,
-          target: 'offscreen',
-        });
+        const result = await sendToOffscreen(message as unknown as Record<string, unknown>);
         if (MUTATING_TYPES.has(message.type)) {
           schedulePushToSync();
         }

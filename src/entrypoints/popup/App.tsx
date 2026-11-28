@@ -126,8 +126,16 @@ export default function App() {
   };
 
   const handleImportFile = async (file: File) => {
+    let parsed: PetDataBackup;
     try {
-      const parsed = JSON.parse(await file.text()) as PetDataBackup;
+      const text = (await file.text()).replace(/^\uFEFF/, '');
+      parsed = JSON.parse(text) as PetDataBackup;
+    } catch {
+      setBackupMsg({ text: '导入失败：无法解析 JSON 文件', error: true });
+      return;
+    }
+
+    try {
       const res = await sendMsg<ImportDataResponse>({
         type: 'IMPORT_DATA',
         data: parsed,
@@ -137,12 +145,35 @@ export default function App() {
         setBackupMsg({ text: res?.error ?? '导入失败：格式无效', error: true });
         return;
       }
+      const bgmPart =
+        typeof res.importedBgm === 'number' && res.importedBgm > 0
+          ? `、${res.importedBgm} 条音轨`
+          : '';
       setBackupMsg({
-        text: `已导入 ${res.importedVectors} 条样本、${res.importedRules} 条规则`,
+        text: `已导入 ${res.importedVectors} 条样本、${res.importedRules} 条规则${bgmPart}`,
       });
       loadStatus();
-    } catch {
-      setBackupMsg({ text: '导入失败：无法解析 JSON 文件', error: true });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (
+        msg.includes('Extension context invalidated') ||
+        msg.includes('Receiving end does not exist') ||
+        msg.includes('Could not establish connection')
+      ) {
+        setBackupMsg({ text: '扩展刚更新，请重新打开弹窗后再导入', error: true });
+      } else {
+        setBackupMsg({ text: `导入失败：${msg || '后台通信异常'}`, error: true });
+      }
+    }
+  };
+
+  const handleRetryModel = async () => {
+    if (!status || status.modelReady || status.modelLoading) return;
+    setStatus({ ...status, modelLoading: true });
+    try {
+      await sendMsg({ type: 'RETRY_MODEL_LOAD' });
+    } finally {
+      loadStatus();
     }
   };
 
@@ -155,7 +186,7 @@ export default function App() {
         ? 'WASM 语义加速'
         : status?.modelLoading
           ? '词面向量（模型下载中…）'
-          : '词面向量模式（离线可用）';
+          : '词面向量模式（点击重试）';
 
   return (
     <div className="w-80 p-4 bg-slate-950 text-slate-100 space-y-4">
@@ -172,15 +203,29 @@ export default function App() {
             <p className="text-xs text-slate-400">当前形象：{activeSkin.name}</p>
           </div>
         </div>
-        <span
+        <button
+          type="button"
+          onClick={() => void handleRetryModel()}
+          disabled={!status || status.modelReady || status.modelLoading}
+          title={
+            status?.modelReady
+              ? '本地语义模型已就绪'
+              : status?.modelLoading
+                ? '正在下载并初始化本地语义模型…'
+                : status?.modelError
+                  ? `模型加载失败（点击重试）：${status.modelError}`
+                  : '点击重试加载本地语义模型'
+          }
           className={`px-2 py-0.5 text-[11px] rounded-full border ${
             status?.modelReady
               ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-              : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+              : status?.modelLoading
+                ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                : 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 cursor-pointer'
           }`}
         >
           {backendLabel}
-        </span>
+        </button>
       </header>
 
       <section className="grid grid-cols-3 gap-2 text-center">

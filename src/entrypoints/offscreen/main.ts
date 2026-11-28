@@ -25,7 +25,10 @@ import { db, todayKey } from '@/storage/db';
 import {
   decodeQuantizedEmbedding,
   encodeQuantizedEmbedding,
+  mergeConfigFieldLww,
+  type ConfigFieldTimestamps,
   type SyncSnapshot,
+  type SyncTombstones,
 } from '@/storage/sync-codec';
 import { DEFAULT_FILTER_CONFIG, type FilterConfig } from '@/types/item';
 import type {
@@ -61,13 +64,44 @@ if (env.backends?.onnx?.wasm) {
   env.backends.onnx.wasm.proxy = false;
 }
 
+let cachedWebGpuSupport: Promise<boolean> | null = null;
+
+/**
+ * Probe whether a real WebGPU adapter is available before passing `device: 'webgpu'`
+ * to ONNX Runtime Web. Merely checking `'gpu' in navigator` is insufficient: when no
+ * GPU adapter exists (e.g. hardware acceleration off or blocklisted GPU), attempting
+ * `device: 'webgpu'` first poisons ORT's shared JSEP backend so that the subsequent
+ * `device: 'wasm'` fallback also fails with `ERR: [webgpu] Failed to get GPU adapter`.
+ */
+function canUseWebGpu(): Promise<boolean> {
+  if (cachedWebGpuSupport) return cachedWebGpuSupport;
+  cachedWebGpuSupport = (async () => {
+    if (typeof navigator === 'undefined' || !('gpu' in navigator)) return false;
+    try {
+      const gpu = (
+        navigator as Navigator & {
+          gpu?: { requestAdapter?: () => Promise<unknown | null> };
+        }
+      ).gpu;
+      if (!gpu?.requestAdapter) return false;
+      const adapter = await gpu.requestAdapter();
+      return adapter != null;
+    } catch {
+      return false;
+    }
+  })();
+  return cachedWebGpuSupport;
+}
+
 class TransformersEmbeddingProvider implements InferenceProvider {
   readonly name = MODEL_ID;
   readonly mode: EmbedderMode = 'neural';
   private extractor: FeatureExtractionPipeline | null = null;
   private loadingPromise: Promise<boolean> | null = null;
+  private inferQueue: Promise<unknown> = Promise.resolve();
   public loading = false;
   public backend: 'webgpu' | 'wasm' | null = null;
+  public lastError: string | null = null;
 
   isReady(): boolean {
     return this.extractor !== null;
@@ -78,8 +112,9 @@ class TransformersEmbeddingProvider implements InferenceProvider {
     if (this.loadingPromise) return this.loadingPromise;
 
     this.loading = true;
+    this.lastError = null;
     this.loadingPromise = (async () => {
-      const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
+      const hasWebGpu = await canUseWebGpu();
       const devices: Array<'webgpu' | 'wasm'> = hasWebGpu ? ['webgpu', 'wasm'] : ['wasm'];
 
       for (const host of REMOTE_HOSTS) {
@@ -93,9 +128,11 @@ class TransformersEmbeddingProvider implements InferenceProvider {
             });
             this.extractor = loaded as unknown as FeatureExtractionPipeline;
             this.backend = device;
+            this.lastError = null;
             console.info(`[AFP] Loaded ${MODEL_ID} on ${device}`);
             return true;
           } catch (err) {
+            this.lastError = err instanceof Error ? err.message : String(err);
             console.warn(`[AFP] Failed to load ${MODEL_ID} from ${host} (${device}):`, err);
           }
         }
@@ -113,12 +150,21 @@ class TransformersEmbeddingProvider implements InferenceProvider {
     if (!this.extractor) {
       throw new Error('Embedding model is not ready');
     }
-    const output = await this.extractor(texts, {
-      pooling: 'cls',
-      normalize: true,
+    // Single-threaded ONNX Runtime Web WASM throws "Session already started" if two
+    // inference calls overlap; serialize all calls through an in-order promise queue.
+    const run = this.inferQueue.then(async () => {
+      if (!this.extractor) {
+        throw new Error('Embedding model is not ready');
+      }
+      const output = await this.extractor(texts, {
+        pooling: 'cls',
+        normalize: true,
+      });
+      const list = output.tolist() as number[][];
+      return list.map((row) => l2Normalize(new Float32Array(row)));
     });
-    const list = output.tolist() as number[][];
-    return list.map((row) => l2Normalize(new Float32Array(row)));
+    this.inferQueue = run.catch(() => {});
+    return run;
   }
 }
 
@@ -145,7 +191,7 @@ class ClapAudioEmbeddingProvider {
 
     this.loading = true;
     this.loadingPromise = (async () => {
-      const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
+      const hasWebGpu = await canUseWebGpu();
       const devices: Array<'webgpu' | 'wasm'> = hasWebGpu ? ['webgpu', 'wasm'] : ['wasm'];
 
       for (const host of REMOTE_HOSTS) {
@@ -226,11 +272,107 @@ function readConfigFromStorage(): Partial<FilterConfig> | null {
   }
 }
 
-function writeConfigToStorage(next: FilterConfig): void {
+const TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+const SYNC_STATE_STORAGE_KEY = 'afp_sync_state_v1';
+
+interface LocalSyncState {
+  configUpdatedAt: number;
+  configTs: ConfigFieldTimestamps;
+  tombstones: {
+    v: Record<string, number>;
+    r: Record<string, number>;
+    b: Record<string, number>;
+  };
+}
+
+function readLocalSyncState(): LocalSyncState {
+  try {
+    const raw = window.localStorage.getItem(SYNC_STATE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<LocalSyncState>;
+      return {
+        configUpdatedAt: typeof parsed.configUpdatedAt === 'number' ? parsed.configUpdatedAt : 0,
+        configTs:
+          parsed.configTs && typeof parsed.configTs === 'object' ? parsed.configTs : {},
+        tombstones: {
+          v: parsed.tombstones?.v && typeof parsed.tombstones.v === 'object' ? parsed.tombstones.v : {},
+          r: parsed.tombstones?.r && typeof parsed.tombstones.r === 'object' ? parsed.tombstones.r : {},
+          b: parsed.tombstones?.b && typeof parsed.tombstones.b === 'object' ? parsed.tombstones.b : {},
+        },
+      };
+    }
+  } catch {
+    // Ignore malformed storage.
+  }
+  return { configUpdatedAt: 0, configTs: {}, tombstones: { v: {}, r: {}, b: {} } };
+}
+
+let localSyncState: LocalSyncState = readLocalSyncState();
+
+function persistLocalSyncState(): void {
+  const cutoff = Date.now() - TOMBSTONE_TTL_MS;
+  for (const bucket of ['v', 'r', 'b'] as const) {
+    for (const [k, ts] of Object.entries(localSyncState.tombstones[bucket])) {
+      if (typeof ts !== 'number' || ts < cutoff) {
+        delete localSyncState.tombstones[bucket][k];
+      }
+    }
+  }
+  try {
+    window.localStorage.setItem(SYNC_STATE_STORAGE_KEY, JSON.stringify(localSyncState));
+  } catch {
+    // Non-fatal.
+  }
+}
+
+function recordTombstone(bucket: 'v' | 'r' | 'b', key: string, ts = Date.now()): void {
+  localSyncState.tombstones[bucket][key] = Math.max(localSyncState.tombstones[bucket][key] ?? 0, ts);
+  persistLocalSyncState();
+}
+
+function clearTombstone(bucket: 'v' | 'r' | 'b', key: string): void {
+  if (key in localSyncState.tombstones[bucket]) {
+    delete localSyncState.tombstones[bucket][key];
+    persistLocalSyncState();
+  }
+}
+
+function mergeRemoteTombstones(remote?: SyncTombstones): void {
+  if (!remote) return;
+  let changed = false;
+  for (const bucket of ['v', 'r', 'b'] as const) {
+    const map = remote[bucket];
+    if (!map || typeof map !== 'object') continue;
+    for (const [k, ts] of Object.entries(map)) {
+      if (typeof ts === 'number' && ts > (localSyncState.tombstones[bucket][k] ?? 0)) {
+        localSyncState.tombstones[bucket][k] = ts;
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    persistLocalSyncState();
+  }
+}
+
+function writeConfigToStorage(
+  next: FilterConfig,
+  updatedAt?: number,
+  patchedKeys?: Array<keyof FilterConfig>,
+): void {
   try {
     window.localStorage.setItem('afp_config', JSON.stringify(next));
   } catch {
     // Non-fatal.
+  }
+  if (typeof updatedAt === 'number') {
+    localSyncState.configUpdatedAt = Math.max(localSyncState.configUpdatedAt, updatedAt);
+    if (patchedKeys) {
+      for (const key of patchedKeys) {
+        localSyncState.configTs[key] = Math.max(localSyncState.configTs[key] ?? 0, updatedAt);
+      }
+    }
+    persistLocalSyncState();
   }
 }
 
@@ -290,7 +432,9 @@ async function loadStateFromDb(): Promise<void> {
 }
 
 /**
- * Once bge-small-zh finishes loading, upgrade any offline ngram vectors to neural embeddings.
+ * Once bge-small-zh finishes loading, upgrade any offline ngram vectors to neural embeddings
+ * in small chunks so single-threaded WASM never OOMs or stalls, and neural filtering
+ * becomes active incrementally.
  */
 async function upgradeNgramVectorsToNeural(): Promise<void> {
   if (!neuralProvider.isReady()) return;
@@ -298,17 +442,27 @@ async function upgradeNgramVectorsToNeural(): Promise<void> {
   const pending = all.filter((v) => v.embedder === 'ngram');
   if (pending.length === 0) return;
 
-  try {
-    const embeddings = await neuralProvider.embedTexts(pending.map((v) => v.text));
-    for (let i = 0; i < pending.length; i++) {
-      await db.vectors.update(pending[i].id, {
-        embedding: Array.from(embeddings[i]),
-        embedder: 'neural',
-      });
+  console.info(`[AFP] Upgrading ${pending.length} ngram vectors to neural embeddings...`);
+  let upgraded = 0;
+  const CHUNK = 8;
+  for (let i = 0; i < pending.length; i += CHUNK) {
+    const slice = pending.slice(i, i + CHUNK);
+    try {
+      const embeddings = await neuralProvider.embedTexts(slice.map((v) => v.text));
+      for (let j = 0; j < slice.length; j++) {
+        await db.vectors.update(slice[j].id, {
+          embedding: Array.from(embeddings[j]),
+          embedder: 'neural',
+        });
+        upgraded += 1;
+      }
+      await loadStateFromDb();
+    } catch (err) {
+      console.warn(`[AFP] Failed to upgrade ngram vector chunk (${i}..${i + slice.length}):`, err);
     }
-    await loadStateFromDb();
-  } catch {
-    // Keep existing ngram vectors if upgrade fails.
+  }
+  if (upgraded > 0) {
+    console.info(`[AFP] Upgraded ${upgraded}/${pending.length} ngram vectors to neural embeddings`);
   }
 }
 
@@ -439,8 +593,9 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       try {
         const text = buildEmbeddingText(item);
         const [embedding] = await activeProvider.embedTexts([text]);
+        const vecId = `neg:${item.platform}:${item.item_id}`;
         await db.vectors.put({
-          id: `neg:${item.platform}:${item.item_id}`,
+          id: vecId,
           polarity: 'negative',
           platform: item.platform,
           itemId: item.item_id,
@@ -451,6 +606,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
           createdAt: now,
           lastHitAt: now,
         });
+        clearTombstone('v', vecId);
         await pruneNegativeBankIfNeeded();
       } catch {
         // Keep rule updates even if embedding fails.
@@ -481,6 +637,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
         if (existingNeg) {
           await db.vectors.update(matchedAnchorId, {
             weight: Math.max(0.4, Number((existingNeg.weight * 0.8).toFixed(2))),
+            lastHitAt: now,
           });
         }
       }
@@ -489,8 +646,9 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       try {
         const text = buildEmbeddingText(item);
         const [embedding] = await activeProvider.embedTexts([text]);
+        const posId = `pos:${item.platform}:${item.item_id}`;
         await db.vectors.put({
-          id: `pos:${item.platform}:${item.item_id}`,
+          id: posId,
           polarity: 'positive',
           platform: item.platform,
           itemId: item.item_id,
@@ -501,6 +659,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
           createdAt: now,
           lastHitAt: now,
         });
+        clearTombstone('v', posId);
       } catch {
         // Non-fatal.
       }
@@ -515,7 +674,11 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       if (idx !== -1) recentEaten.splice(idx, 1);
       const candidates = await db.vectors.where('itemId').equals(msg.itemId).toArray();
       if (candidates.length > 0) {
+        const now = Date.now();
         await db.vectors.bulkDelete(candidates.map((c) => c.id));
+        for (const c of candidates) {
+          recordTombstone('v', c.id, now);
+        }
       }
       await incrementDailyStat('eatenCount', -1);
       await loadStateFromDb();
@@ -523,8 +686,10 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
     }
 
     case 'UPDATE_CONFIG': {
+      const now = Date.now();
+      const patchedKeys = Object.keys(msg.patch) as Array<keyof FilterConfig>;
       config = { ...config, ...msg.patch };
-      writeConfigToStorage(config);
+      writeConfigToStorage(config, now, patchedKeys);
       if (config.enableAudioClap && !clapProvider.isReady() && !clapProvider.loading) {
         void clapProvider.init();
       }
@@ -557,6 +722,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       const status: PetStatus = {
         modelReady: neuralProvider.isReady(),
         modelLoading: neuralProvider.loading,
+        modelError: neuralProvider.lastError,
         clapReady: clapProvider.isReady(),
         clapLoading: clapProvider.loading,
         backend: neuralProvider.backend ?? 'ngram',
@@ -577,6 +743,19 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
         config,
       };
       return status;
+    }
+
+    case 'RETRY_MODEL_LOAD': {
+      const ok = await neuralProvider.init();
+      if (ok) {
+        await upgradeNgramVectorsToNeural();
+        await cleanupLegacyVectorSnippets();
+      }
+      return {
+        ok,
+        backend: neuralProvider.backend ?? 'ngram',
+        error: neuralProvider.lastError,
+      };
     }
 
     case 'ADD_BGM_FINGERPRINT': {
@@ -603,12 +782,14 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
         sourceItemId: msg.sourceItemId,
         createdAt: Date.now(),
       });
+      clearTombstone('b', id);
       await loadStateFromDb();
       return { ok: true, id, embedder };
     }
 
     case 'REMOVE_BGM_FINGERPRINT': {
       await db.bgmFingerprints.delete(msg.id);
+      recordTombstone('b', msg.id);
       await loadStateFromDb();
       return { ok: true };
     }
@@ -669,6 +850,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
 
     case 'REMOVE_VECTOR': {
       await db.vectors.delete(msg.id);
+      recordTombstone('v', msg.id);
       await loadStateFromDb();
       return { ok: true };
     }
@@ -683,6 +865,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       let added = 0;
 
       for (const value of values) {
+        clearTombstone('r', `${msg.kind}:${value}`);
         const existing = await db.rules
           .where('[kind+value]')
           .equals([msg.kind, value])
@@ -703,7 +886,11 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
     }
 
     case 'REMOVE_RULE': {
+      const existing = await db.rules.get(msg.id);
       await db.rules.delete(msg.id);
+      if (existing) {
+        recordTombstone('r', `${existing.kind}:${existing.value}`);
+      }
       await loadStateFromDb();
       return { ok: true };
     }
@@ -813,8 +1000,16 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       }
 
       if (payload.config && typeof payload.config === 'object') {
-        config = { ...config, ...payload.config };
-        writeConfigToStorage(config);
+        const importedKeys = Object.keys(payload.config) as Array<keyof FilterConfig>;
+        config = {
+          ...config,
+          ...payload.config,
+          inferenceTimeoutMs: Math.max(
+            payload.config.inferenceTimeoutMs ?? DEFAULT_FILTER_CONFIG.inferenceTimeoutMs,
+            DEFAULT_FILTER_CONFIG.inferenceTimeoutMs,
+          ),
+        };
+        writeConfigToStorage(config, Date.now(), importedKeys);
       }
 
       await pruneNegativeBankIfNeeded();
@@ -841,6 +1036,8 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       const snapshot: SyncSnapshot = {
         version: 1,
         updatedAt: Date.now(),
+        configUpdatedAt: localSyncState.configUpdatedAt || undefined,
+        configTs: localSyncState.configTs,
         config,
         rules: rules
           .filter(
@@ -872,6 +1069,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
               c: b.createdAt,
             };
           }),
+        tombstones: localSyncState.tombstones,
       };
       return { ok: true, snapshot };
     }
@@ -880,33 +1078,80 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       const snap = msg.snapshot;
       if (!snap || snap.version !== 1) return { ok: false, pulledVectors: 0, pulledBgm: 0 };
 
+      mergeRemoteTombstones(snap.tombstones);
+
       const [existingVectors, existingRules, existingBgm] = await Promise.all([
         db.vectors.toArray(),
         db.rules.toArray(),
         db.bgmFingerprints.toArray(),
       ]);
-      const existingVecIds = new Set(existingVectors.map((v) => v.id));
-      const existingRuleKeys = new Set(existingRules.map((r) => `${r.kind}:${r.value}`));
-      const existingBgmIds = new Set(existingBgm.map((b) => b.id));
+      const existingVecMap = new Map(existingVectors.map((v) => [v.id, v]));
+      const existingRuleMap = new Map(existingRules.map((r) => [`${r.kind}:${r.value}`, r]));
+      const existingBgmMap = new Map(existingBgm.map((b) => [b.id, b]));
 
-      // Merge remote rules.
+      // 1. Apply tombstone deletions locally (LWW: delete wins only if newer than local item).
+      const vecsToDelete: string[] = [];
+      for (const v of existingVectors) {
+        const deletedAt = localSyncState.tombstones.v[v.id];
+        if (deletedAt && deletedAt > Math.max(v.createdAt, v.lastHitAt)) {
+          vecsToDelete.push(v.id);
+          existingVecMap.delete(v.id);
+        }
+      }
+      if (vecsToDelete.length > 0) {
+        await db.vectors.bulkDelete(vecsToDelete);
+      }
+
+      const rulesToDelete: number[] = [];
+      for (const r of existingRules) {
+        const key = `${r.kind}:${r.value}`;
+        const deletedAt = localSyncState.tombstones.r[key];
+        if (deletedAt && deletedAt > r.createdAt && typeof r.id === 'number') {
+          rulesToDelete.push(r.id);
+          existingRuleMap.delete(key);
+        }
+      }
+      if (rulesToDelete.length > 0) {
+        await db.rules.bulkDelete(rulesToDelete);
+      }
+
+      const bgmToDelete: string[] = [];
+      for (const b of existingBgm) {
+        const deletedAt = localSyncState.tombstones.b[b.id];
+        if (deletedAt && deletedAt > b.createdAt) {
+          bgmToDelete.push(b.id);
+          existingBgmMap.delete(b.id);
+        }
+      }
+      if (bgmToDelete.length > 0) {
+        await db.bgmFingerprints.bulkDelete(bgmToDelete);
+      }
+
+      // 2. Merge remote rules (skip rules superseded by a newer tombstone).
       const now = Date.now();
       for (const r of snap.rules) {
-        if (!existingRuleKeys.has(`${r.k}:${r.v}`)) {
+        const key = `${r.k}:${r.v}`;
+        const deletedAt = localSyncState.tombstones.r[key];
+        if (deletedAt && deletedAt >= snap.updatedAt) continue;
+        if (!existingRuleMap.has(key)) {
           await db.rules.add({
             kind: r.k,
             value: r.v,
             hitCount: 0,
-            createdAt: now,
+            createdAt: snap.updatedAt || now,
           });
         }
       }
 
-      // Merge remote BGM fingerprints.
+      // 3. Merge remote BGM fingerprints with LWW conflict resolution.
       let pulledBgm = 0;
       if (Array.isArray(snap.bgmFingerprints)) {
         for (const b of snap.bgmFingerprints) {
-          if (!existingBgmIds.has(b.id) && typeof b.e === 'string' && b.e.length > 0) {
+          const deletedAt = localSyncState.tombstones.b[b.id];
+          if (deletedAt && deletedAt > (b.c || 0)) continue;
+          const localBgm = existingBgmMap.get(b.id);
+          if (localBgm && localBgm.createdAt >= (b.c || 0)) continue;
+          if (typeof b.e === 'string' && b.e.length > 0) {
             try {
               const embedding = decodeQuantizedEmbedding(b.e, b.a);
               if (embedding.length > 0) {
@@ -927,18 +1172,48 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
         }
       }
 
-      // Merge config if local has no vectors yet (fresh device) or missing keys.
-      if (snap.config && existingVectors.length === 0) {
-        config = { ...config, ...snap.config };
-        writeConfigToStorage(config);
+      // 4. Merge config via field-level LWW (edits to different fields on different devices both survive).
+      const cfgMerge = mergeConfigFieldLww(
+        config,
+        localSyncState.configTs,
+        snap.config,
+        snap.configTs,
+        snap.configUpdatedAt ?? 0,
+        existingVectors.length === 0,
+      );
+      localSyncState.configTs = cfgMerge.mergedTs;
+      if (cfgMerge.changed) {
+        config = cfgMerge.merged;
+        writeConfigToStorage(config, Math.max(localSyncState.configUpdatedAt, snap.configUpdatedAt ?? 0));
+      } else {
+        persistLocalSyncState();
       }
 
-      // Re-embed any missing synced vectors locally.
-      const missing = snap.vectors.filter((v) => !existingVecIds.has(v.id) && v.t.trim().length > 0);
+      // 5. Resolve vector conflicts (LWW on weight/lastHitAt) & re-embed missing remote vectors.
+      const missing: typeof snap.vectors = [];
       let pulledVectors = 0;
+      for (const s of snap.vectors) {
+        const deletedAt = localSyncState.tombstones.v[s.id];
+        if (deletedAt && deletedAt > Math.max(s.c, s.l)) continue;
+
+        const existing = existingVecMap.get(s.id);
+        if (existing) {
+          if (s.l > existing.lastHitAt) {
+            await db.vectors.update(s.id, {
+              weight: s.w,
+              lastHitAt: s.l,
+            });
+            pulledVectors += 1;
+          }
+        } else if (s.t.trim().length > 0) {
+          missing.push(s);
+        }
+      }
+
       if (missing.length > 0) {
         const provider = getActiveProvider();
-        const CHUNK = 16;
+        // Use small chunks (4) so single-threaded WASM stays responsive during sync pull.
+        const CHUNK = 4;
         for (let i = 0; i < missing.length; i += CHUNK) {
           const slice = missing.slice(i, i + CHUNK);
           try {
@@ -959,8 +1234,8 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
               });
               pulledVectors += 1;
             }
-          } catch {
-            // Skip failed chunk.
+          } catch (err) {
+            console.warn('[AFP] Sync pull re-embed chunk failed:', err);
           }
         }
       }

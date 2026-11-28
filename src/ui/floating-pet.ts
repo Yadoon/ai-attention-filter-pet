@@ -1286,9 +1286,16 @@ export class FloatingPetController {
   }
 
   private async handleImport(file: File): Promise<void> {
+    let parsed: PetDataBackup;
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as PetDataBackup;
+      const text = (await file.text()).replace(/^\uFEFF/, '');
+      parsed = JSON.parse(text) as PetDataBackup;
+    } catch {
+      this.setBackupMessage('导入失败：无法解析 JSON 文件', true);
+      return;
+    }
+
+    try {
       const res = await this.options.onImportData(parsed);
       if (!res?.ok) {
         this.setBackupMessage(res?.error ?? '导入失败：文件格式无效', true);
@@ -1302,8 +1309,17 @@ export class FloatingPetController {
         `已导入 ${res.importedVectors} 条样本、${res.importedRules} 条规则${bgmPart}`,
       );
       this.options.onRequestRefreshStatus();
-    } catch {
-      this.setBackupMessage('导入失败：无法解析 JSON 文件', true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (
+        msg.includes('Extension context invalidated') ||
+        msg.includes('Receiving end does not exist') ||
+        msg.includes('Could not establish connection')
+      ) {
+        this.setBackupMessage('扩展刚更新，请先按 F5 刷新页面后再导入', true);
+      } else {
+        this.setBackupMessage(`导入失败：${msg || '后台通信异常'}`, true);
+      }
     }
   }
 
@@ -1355,7 +1371,7 @@ export class FloatingPetController {
     if (this.statNegEl) this.statNegEl.textContent = String(status.negativeCount ?? 0);
     if (this.statPosEl) this.statPosEl.textContent = String(status.positiveCount ?? 0);
 
-    this.setDegraded(!status.modelReady, status.backend, status.modelLoading);
+    this.setDegraded(!status.modelReady, status.backend, status.modelLoading, status.modelError);
 
     if (this.thresholdInput && this.thresholdValEl) {
       this.thresholdInput.value = String(status.config.l2Threshold);
@@ -1573,20 +1589,25 @@ export class FloatingPetController {
     degraded: boolean,
     backend?: PetStatus['backend'],
     modelLoading?: boolean,
+    modelError?: string | null,
   ): void {
     this.dotEl?.classList.toggle('degraded', degraded);
     if (!this.badgeEl) return;
     this.badgeEl.classList.toggle('degraded', degraded);
     if (backend === 'webgpu') {
       this.badgeEl.textContent = 'WebGPU 语义加速';
+      this.badgeEl.title = '本地语义模型已就绪（WebGPU）';
     } else if (backend === 'wasm') {
       this.badgeEl.textContent = 'WASM 语义加速';
+      this.badgeEl.title = '本地语义模型已就绪（WASM）';
     } else if (backend === 'ngram') {
       this.badgeEl.textContent = modelLoading
         ? '词面向量（模型下载中…）'
         : '词面向量模式（离线可用）';
+      this.badgeEl.title = modelError ? `模型加载失败：${modelError}` : '';
     } else {
       this.badgeEl.textContent = degraded ? '词面向量兜底' : '本地引擎就绪';
+      this.badgeEl.title = modelError ? `模型加载失败：${modelError}` : '';
     }
   }
 

@@ -50,6 +50,17 @@ export async function evaluateBatch(
   const decisionMap = new Map<string, FilterDecision>();
   const pendingForL2: NormalizedItem[] = [];
 
+  const exactPosIds = new Set<string>();
+  const exactNegMap = new Map<string, AnchorVector>();
+  for (const anchor of ctx.anchors) {
+    if (!anchor.itemId) continue;
+    if (anchor.polarity === 'positive') {
+      exactPosIds.add(anchor.itemId);
+    } else if (anchor.polarity === 'negative' && anchor.weight >= 0.9) {
+      exactNegMap.set(anchor.itemId, anchor);
+    }
+  }
+
   for (const item of items) {
     if (ctx.config.hideAds && item.is_promoted) {
       decisionMap.set(item.item_id, {
@@ -64,9 +75,23 @@ export async function evaluateBatch(
     const { decision } = evaluateL1(item, ctx.rules);
     if (decision) {
       decisionMap.set(item.item_id, decision);
-    } else {
-      pendingForL2.push(item);
+      continue;
     }
+    const exactNeg = exactNegMap.get(item.item_id);
+    if (exactNeg && !exactPosIds.has(item.item_id) && !item.is_followed) {
+      const matchedTitle = exactNeg.text?.split(' | ')[0]?.trim();
+      decisionMap.set(item.item_id, {
+        item_id: item.item_id,
+        blocked: true,
+        layer: 'L2',
+        score: 1,
+        reason: '历史投喂样本精确命中',
+        matchedAnchorId: exactNeg.id,
+        matchedTitle,
+      });
+      continue;
+    }
+    pendingForL2.push(item);
   }
 
   let degraded = false;
@@ -81,7 +106,7 @@ export async function evaluateBatch(
     hasNegativeAnchors &&
     ctx.provider?.isReady()
   ) {
-    const CHUNK_SIZE = 8;
+    const CHUNK_SIZE = 4;
     for (let start = 0; start < pendingForL2.length; start += CHUNK_SIZE) {
       const chunk = pendingForL2.slice(start, start + CHUNK_SIZE);
       try {
@@ -118,13 +143,14 @@ export async function evaluateBatch(
         // Fail-Open: never block feed rendering when local inference fails or times out.
         console.warn('[AFP] L2 chunk inference failed/timed out:', err);
         degraded = true;
+        const errMsg = err instanceof Error ? err.message : String(err);
         for (const item of chunk) {
           decisionMap.set(item.item_id, {
             item_id: item.item_id,
             blocked: false,
             layer: 'FAIL_OPEN',
             score: 0,
-            reason: '本地推理降级放行',
+            reason: `本地推理降级放行 (${errMsg.slice(0, 48)})`,
           });
         }
       }

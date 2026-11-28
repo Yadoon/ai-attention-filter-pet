@@ -1,4 +1,6 @@
-import type { FilterConfig, Platform } from '@/types/item';
+import { DEFAULT_FILTER_CONFIG, type FilterConfig, type Platform } from '@/types/item';
+
+export type ConfigFieldTimestamps = Partial<Record<keyof FilterConfig, number>>;
 
 export interface SyncedVectorItem {
   id: string;
@@ -34,13 +36,78 @@ export interface SyncedBgmItem {
   c: number;
 }
 
+export interface SyncTombstones {
+  /** Deleted vector IDs -> deletedAt ms */
+  v?: Record<string, number>;
+  /** Deleted rule keys ("kind:value") -> deletedAt ms */
+  r?: Record<string, number>;
+  /** Deleted BGM fingerprint IDs -> deletedAt ms */
+  b?: Record<string, number>;
+}
+
 export interface SyncSnapshot {
   version: 1;
   updatedAt: number;
+  configUpdatedAt?: number;
+  /** Per-field last-write timestamps for conflict-free config merging. */
+  configTs?: ConfigFieldTimestamps;
   config: Partial<FilterConfig>;
   rules: SyncedRuleItem[];
   vectors: SyncedVectorItem[];
   bgmFingerprints?: SyncedBgmItem[];
+  tombstones?: SyncTombstones;
+}
+
+/**
+ * Field-level Last-Write-Wins (LWW-Map CRDT) merge for FilterConfig.
+ * Two devices modifying different fields (e.g. threshold vs petSkin) both keep
+ * their changes; only edits to the same field resolve by newer timestamp.
+ */
+export function mergeConfigFieldLww(
+  localConfig: FilterConfig,
+  localTs: ConfigFieldTimestamps,
+  remoteConfig: Partial<FilterConfig> | undefined,
+  remoteTs: ConfigFieldTimestamps | undefined,
+  fallbackRemoteTs = 0,
+  isFreshLocal = false,
+): { merged: FilterConfig; mergedTs: ConfigFieldTimestamps; changed: boolean } {
+  const merged: FilterConfig = { ...localConfig };
+  const mergedTs: ConfigFieldTimestamps = { ...localTs };
+  let changed = false;
+
+  if (!remoteConfig || typeof remoteConfig !== 'object') {
+    return { merged, mergedTs, changed };
+  }
+
+  const keys = Object.keys(remoteConfig) as Array<keyof FilterConfig>;
+  for (const key of keys) {
+    const remoteVal = remoteConfig[key];
+    if (remoteVal === undefined) continue;
+
+    const lTs = typeof localTs[key] === 'number' ? localTs[key]! : 0;
+    const rTs = typeof remoteTs?.[key] === 'number' ? remoteTs[key]! : fallbackRemoteTs;
+
+    const remoteWins =
+      (isFreshLocal && lTs === 0) || (rTs > 0 && rTs > lTs);
+
+    if (remoteWins) {
+      if (key === 'inferenceTimeoutMs' && typeof remoteVal === 'number') {
+        const safeTimeout = Math.max(remoteVal, DEFAULT_FILTER_CONFIG.inferenceTimeoutMs);
+        if (merged.inferenceTimeoutMs !== safeTimeout) {
+          merged.inferenceTimeoutMs = safeTimeout;
+          changed = true;
+        }
+      } else if (merged[key] !== remoteVal) {
+        (merged as unknown as Record<string, unknown>)[key] = remoteVal;
+        changed = true;
+      }
+      if (rTs > lTs) {
+        mergedTs[key] = rTs;
+      }
+    }
+  }
+
+  return { merged, mergedTs, changed };
 }
 
 export const SYNC_META_KEY = 'afp_sync_meta';
@@ -160,11 +227,18 @@ export function packSyncSnapshot(snapshot: SyncSnapshot): {
     bgmChunks.push(curBgm);
   }
 
-  // Keep rules compact within meta item (< 6.6 KB).
+  // Keep rules & tombstones compact within meta item (< 6.6 KB).
   const safeRules: SyncedRuleItem[] = [];
-  const metaBase = {
+  const safeTombstones: SyncTombstones = {};
+  const metaBase: Record<string, unknown> = {
     version: 1 as const,
     updatedAt: snapshot.updatedAt,
+    ...(typeof snapshot.configUpdatedAt === 'number'
+      ? { configUpdatedAt: snapshot.configUpdatedAt }
+      : {}),
+    ...(snapshot.configTs && Object.keys(snapshot.configTs).length > 0
+      ? { configTs: snapshot.configTs }
+      : {}),
     config: snapshot.config,
     rules: safeRules,
     chunkCount: chunks.length,
@@ -175,6 +249,38 @@ export function packSyncSnapshot(snapshot: SyncSnapshot): {
     if (byteLength(JSON.stringify(metaBase)) > MAX_CHUNK_BYTES) {
       safeRules.pop();
       break;
+    }
+  }
+
+  // Pack most recent tombstones if space remains in meta item.
+  if (snapshot.tombstones) {
+    const entries: Array<{ bucket: 'v' | 'r' | 'b'; key: string; ts: number }> = [];
+    for (const bucket of ['v', 'r', 'b'] as const) {
+      const map = snapshot.tombstones[bucket];
+      if (!map) continue;
+      for (const [key, ts] of Object.entries(map)) {
+        if (typeof ts === 'number' && Number.isFinite(ts)) {
+          entries.push({ bucket, key, ts });
+        }
+      }
+    }
+    entries.sort((a, b) => b.ts - a.ts);
+    if (entries.length > 0) {
+      metaBase.tombstones = safeTombstones;
+      for (const { bucket, key, ts } of entries) {
+        if (!safeTombstones[bucket]) safeTombstones[bucket] = {};
+        safeTombstones[bucket]![key] = ts;
+        if (byteLength(JSON.stringify(metaBase)) > MAX_CHUNK_BYTES) {
+          delete safeTombstones[bucket]![key];
+          if (Object.keys(safeTombstones[bucket]!).length === 0) {
+            delete safeTombstones[bucket];
+          }
+          break;
+        }
+      }
+      if (Object.keys(safeTombstones).length === 0) {
+        delete metaBase.tombstones;
+      }
     }
   }
 
@@ -201,10 +307,13 @@ export function unpackSyncSnapshot(
     | {
         version?: number;
         updatedAt?: number;
+        configUpdatedAt?: number;
+        configTs?: ConfigFieldTimestamps;
         config?: Partial<FilterConfig>;
         rules?: SyncedRuleItem[];
         chunkCount?: number;
         bgmChunkCount?: number;
+        tombstones?: SyncTombstones;
       }
     | undefined;
 
@@ -245,10 +354,13 @@ export function unpackSyncSnapshot(
   return {
     version: 1,
     updatedAt: meta.updatedAt,
+    configUpdatedAt: typeof meta.configUpdatedAt === 'number' ? meta.configUpdatedAt : undefined,
+    configTs: meta.configTs && typeof meta.configTs === 'object' ? meta.configTs : undefined,
     config: meta.config ?? {},
     rules: Array.isArray(meta.rules) ? meta.rules : [],
     vectors,
     bgmFingerprints,
+    tombstones: meta.tombstones && typeof meta.tombstones === 'object' ? meta.tombstones : undefined,
   };
 }
 

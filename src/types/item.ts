@@ -104,7 +104,7 @@ export const DEFAULT_FILTER_CONFIG: FilterConfig = {
   l2Threshold: 0.78,
   positiveAlpha: 0.18,
   positiveMinSim: 0.82,
-  inferenceTimeoutMs: 4000,
+  inferenceTimeoutMs: 12000,
   enableL2: true,
   petSkin: 'pikachu',
   syncNativeDislike: true,

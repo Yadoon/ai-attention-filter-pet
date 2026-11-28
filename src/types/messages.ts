@@ -24,6 +24,7 @@ export type ExtensionMessage =
   | { type: 'SPIT_ITEM'; item: NormalizedItem; matchedAnchorId?: string }
   | { type: 'UNDO_FEED'; itemId: string }
   | { type: 'GET_STATUS' }
+  | { type: 'RETRY_MODEL_LOAD' }
   | { type: 'UPDATE_CONFIG'; patch: Partial<FilterConfig> }
   | { type: 'ADD_RULE'; kind: 'keyword' | 'author_block'; value: string }
   | { type: 'REMOVE_RULE'; id: number }
@@ -78,6 +79,7 @@ export interface RecentEatenEntry {
 export interface PetStatus {
   modelReady: boolean;
   modelLoading: boolean;
+  modelError?: string | null;
   clapReady: boolean;
   clapLoading: boolean;
   backend: 'webgpu' | 'wasm' | 'ngram';

@@ -24,8 +24,11 @@ import { FloatingPetController } from '@/ui/floating-pet';
 const HOOK_SOURCE = 'afp-bilibili-hook';
 const UNDO_TOAST_MS = 4000;
 
-function sendMessage<T>(msg: ExtensionMessage): Promise<T> {
-  return browser.runtime.sendMessage(msg) as Promise<T>;
+async function sendMessage<T>(msg: ExtensionMessage): Promise<T> {
+  if (!browser?.runtime?.sendMessage) {
+    throw new Error('Extension context invalidated');
+  }
+  return (await browser.runtime.sendMessage(msg)) as T;
 }
 
 function showUndoToast(
@@ -108,6 +111,7 @@ export default defineContentScript({
     const adapter = new BilibiliAdapter();
     const apiCache = new Map<string, NormalizedItem>();
     let rescanTimer: number | null = null;
+    let hydrationReady = false;
     let syncNativeDislike = true;
     let debugMode = false;
     let hideAds = true;
@@ -118,6 +122,7 @@ export default defineContentScript({
     let enableAudioClap = false;
     let enableHoverAudioPreview = true;
     let clapReady = false;
+    let wasModelReady = false;
     let savedBgmCount = 0;
     let lastCheckedBvid = '';
     let lastSponsorBvid = '';
@@ -130,11 +135,13 @@ export default defineContentScript({
     syncProxyFlags();
 
     const scheduleRescanVisible = (delayMs = 150) => {
+      if (!hydrationReady) return;
       if (rescanTimer !== null) {
         window.clearTimeout(rescanTimer);
       }
       rescanTimer = window.setTimeout(() => {
         rescanTimer = null;
+        if (!hydrationReady) return;
         const bindings = adapter.scanCards(apiCache, true);
         void processBindings(bindings);
       }, delayMs);
@@ -157,6 +164,13 @@ export default defineContentScript({
             savedBgmCount = status.bgmFingerprints?.length ?? 0;
             syncProxyFlags();
             pet.syncStatus(status);
+            if (status.modelReady && !wasModelReady) {
+              wasModelReady = true;
+              scheduleRescanVisible(150);
+            } else if (!status.modelReady && status.modelLoading) {
+              // Poll once more while the model is still downloading/warming up.
+              window.setTimeout(refreshPetStatus, 3000);
+            }
           } else {
             pet.setDegraded(true);
           }
@@ -210,16 +224,22 @@ export default defineContentScript({
         if (typeof patch.enableHoverAudioPreview === 'boolean') {
           enableHoverAudioPreview = patch.enableHoverAudioPreview;
         }
-        void sendMessage({ type: 'UPDATE_CONFIG', patch }).then(() => {
-          if (rescan) scheduleRescanVisible(patch.debugMode !== undefined ? 60 : 260);
-        });
+        void sendMessage({ type: 'UPDATE_CONFIG', patch })
+          .then(() => {
+            if (rescan) scheduleRescanVisible(patch.debugMode !== undefined ? 60 : 260);
+          })
+          .catch(() => {
+            pet.setDegraded(true, undefined, false, '扩展刚更新，请按 F5 刷新当前页面');
+          });
       },
       onSkinChange: (skinId) => {
-        void sendMessage({ type: 'UPDATE_CONFIG', patch: { petSkin: skinId } });
+        void sendMessage({ type: 'UPDATE_CONFIG', patch: { petSkin: skinId } }).catch(() => {});
       },
       onSyncNativeDislikeChange: (enabled) => {
         syncNativeDislike = enabled;
-        void sendMessage({ type: 'UPDATE_CONFIG', patch: { syncNativeDislike: enabled } });
+        void sendMessage({ type: 'UPDATE_CONFIG', patch: { syncNativeDislike: enabled } }).catch(
+          () => {},
+        );
       },
       onAddRule: async (kind, value) => {
         await sendMessage({ type: 'ADD_RULE', kind, value });
@@ -300,6 +320,14 @@ export default defineContentScript({
     pet.mount();
     refreshPetStatus();
 
+    const beginScanning = () => {
+      if (hydrationReady) return;
+      hydrationReady = true;
+      scheduleScan(0);
+      attachVideoPageBgmMonitor();
+      void attachSponsorBlockMonitor();
+    };
+
     window.addEventListener('message', (event) => {
       if (event.origin !== window.location.origin) return;
       const data = event.data as {
@@ -307,6 +335,10 @@ export default defineContentScript({
         items?: NormalizedItem[];
         removed?: number;
       } | null;
+      if (data?.source === 'afp-vue-hydrated') {
+        beginScanning();
+        return;
+      }
       if (data?.source === 'afp-rcmd-filtered' && typeof data.removed === 'number' && data.removed > 0) {
         pet.triggerEat(data.removed, `⚡ 接口拦截推广 +${data.removed}`);
         return;
@@ -393,40 +425,52 @@ export default defineContentScript({
         adapter.attachFeedButton(binding, callbacks);
       }
 
-      try {
-        const response = await sendMessage<EvaluateBatchResponse>({
-          type: 'EVALUATE_BATCH',
-          items: bindings.map((b) => b.item),
-        });
-        if (response?.degraded) {
-          pet.setDegraded(true);
-        }
-        const decisionById = new Map(
-          (response?.decisions ?? []).map((d) => [d.item_id, d]),
-        );
-        let autoBlocked = 0;
-        for (const binding of bindings) {
-          const decision = decisionById.get(binding.item.item_id);
-          if (decision) {
-            adapter.applyDebugBadge(binding, decision, debugMode);
-            if (decision.blocked) {
-              adapter.applyMask(binding, decision, callbacks, removeBlockedCards);
-              autoBlocked += 1;
+      // Stream evaluation in small batches so top visible cards are masked quickly
+      // on single-threaded WASM instead of waiting for 30+ cards in one RPC.
+      const RPC_BATCH_SIZE = 4;
+      let totalAutoBlocked = 0;
+
+      for (let start = 0; start < bindings.length; start += RPC_BATCH_SIZE) {
+        const slice = bindings.slice(start, start + RPC_BATCH_SIZE);
+        try {
+          const response = await sendMessage<EvaluateBatchResponse>({
+            type: 'EVALUATE_BATCH',
+            items: slice.map((b) => b.item),
+          });
+          if (response?.degraded) {
+            pet.setDegraded(true);
+          }
+          const decisionById = new Map(
+            (response?.decisions ?? []).map((d) => [d.item_id, d]),
+          );
+          let batchBlocked = 0;
+          for (const binding of slice) {
+            const decision = decisionById.get(binding.item.item_id);
+            if (decision) {
+              adapter.applyDebugBadge(binding, decision, debugMode);
+              if (decision.blocked) {
+                adapter.applyMask(binding, decision, callbacks, removeBlockedCards);
+                batchBlocked += 1;
+              }
             }
           }
+          if (batchBlocked > 0) {
+            totalAutoBlocked += batchBlocked;
+            pet.triggerEat(batchBlocked, `自动吃掉 +${batchBlocked}`);
+          }
+        } catch {
+          // Fail-Open: keep original cards visible if SW or Offscreen is unavailable.
+          pet.setDegraded(true);
+          break;
         }
-        if (autoBlocked > 0) {
-          pet.triggerEat(autoBlocked, `自动吃掉 +${autoBlocked}`);
-          refreshPetStatus();
-        }
-      } catch {
-        // Fail-Open: keep original cards visible if SW or Offscreen is unavailable.
-        pet.setDegraded(true);
+      }
+
+      if (totalAutoBlocked > 0) {
+        refreshPetStatus();
       }
     }
 
     let scanTimer: number | null = null;
-    let hydrationReady = false;
 
     function scheduleScan(delayMs = 180): void {
       if (!hydrationReady) return;
@@ -752,18 +796,6 @@ export default defineContentScript({
       }
     });
 
-    const startScanning = () => {
-      // Give Bilibili's Vue 3 SSR hydration time to finish before injecting buttons/masks
-      // into SSR-rendered cards, otherwise Vue hydration can mismatch and drop #biliMainHeader.
-      const settleMs = window.location.pathname.startsWith('/video/') ? 900 : 350;
-      window.setTimeout(() => {
-        hydrationReady = true;
-        scheduleScan(0);
-        attachVideoPageBgmMonitor();
-        void attachSponsorBlockMonitor();
-      }, settleMs);
-    };
-
     const observer = new MutationObserver((mutations) => {
       if (!hydrationReady) return;
       const hasExternalChange = mutations.some((m) => {
@@ -788,10 +820,19 @@ export default defineContentScript({
     });
     observer.observe(document.body, { childList: true, subtree: true });
 
-    if (document.readyState === 'complete') {
-      startScanning();
+    // Start as soon as the MAIN-world Vue hydration probe confirms #app, #biliMainHeader,
+    // and cards have finished hydrating (no hardcoded delay guessing).
+    if (document.documentElement.dataset.afpHydrated === '1') {
+      beginScanning();
     } else {
-      window.addEventListener('load', startScanning, { once: true });
+      const armSafetyFallback = () => {
+        window.setTimeout(beginScanning, 6500);
+      };
+      if (document.readyState === 'complete') {
+        armSafetyFallback();
+      } else {
+        window.addEventListener('load', armSafetyFallback, { once: true });
+      }
     }
   },
 });
