@@ -33,7 +33,7 @@ export type ExtensionMessage =
   | { type: 'IMPORT_DATA'; data: PetDataBackup; mode?: 'merge' | 'replace' }
   | { type: 'GET_SYNC_SNAPSHOT' }
   | { type: 'APPLY_SYNC_SNAPSHOT'; snapshot: SyncSnapshot }
-  | { type: 'SYNC_NOW' }
+  | { type: 'SYNC_NOW'; direction?: 'both' | 'pull' }
   | {
       type: 'ADD_BGM_FINGERPRINT';
       label: string;
@@ -121,8 +121,10 @@ export type ImportDataResponse = {
 
 export type SyncNowResponse = {
   ok: boolean;
+  direction?: 'both' | 'pull';
   syncedVectors: number;
   pulledVectors: number;
+  remoteVectors?: number;
   syncedBgm?: number;
   pulledBgm?: number;
   error?: string;

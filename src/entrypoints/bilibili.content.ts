@@ -309,8 +309,8 @@ export default defineContentScript({
         }
         return res;
       },
-      onSyncNow: async () => {
-        const res = await sendMessage<SyncNowResponse>({ type: 'SYNC_NOW' });
+      onSyncNow: async (direction = 'both') => {
+        const res = await sendMessage<SyncNowResponse>({ type: 'SYNC_NOW', direction });
         if (res?.ok && res.pulledVectors > 0) {
           scheduleRescanVisible(150);
         }

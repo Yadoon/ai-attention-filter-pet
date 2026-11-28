@@ -30,7 +30,7 @@ export interface FloatingPetOptions {
   onRequestRefreshStatus: () => void;
   onExportData: () => Promise<ExportDataResponse>;
   onImportData: (data: PetDataBackup) => Promise<ImportDataResponse>;
-  onSyncNow: () => Promise<SyncNowResponse>;
+  onSyncNow: (direction?: 'both' | 'pull') => Promise<SyncNowResponse>;
 }
 
 const HOST_ID = 'afp-floating-pet-host';
@@ -926,12 +926,14 @@ export class FloatingPetController {
         <div>
           <div class="section-title"><span>云同步与备份</span></div>
           <div class="backup-row" style="margin-bottom:6px">
-            <button type="button" class="backup-btn" data-role="sync-now-btn" style="grid-column:span 2;border-color:rgba(56,189,248,0.45);color:#bae6fd">☁️ 立即云同步（Chrome 账号自动漫游）</button>
+            <button type="button" class="backup-btn" data-role="sync-pull-btn" title="只从 Chrome 云端拉取并智能合并到本地，不会覆盖云端" style="border-color:rgba(16,185,129,0.45);color:#a7f3d0">⬇️ 从云端拉取</button>
+            <button type="button" class="backup-btn" data-role="sync-now-btn" title="先拉取云端合并，再把本地最新数据同步到 Chrome 账号" style="border-color:rgba(56,189,248,0.45);color:#bae6fd">🔄 双向同步</button>
           </div>
           <div class="backup-row">
             <button type="button" class="backup-btn" data-role="export-btn">导出 JSON</button>
             <button type="button" class="backup-btn" data-role="import-btn">导入 JSON</button>
           </div>
+          <div class="empty-hint" style="margin-top:4px;line-height:1.4">需登录同一 Chrome 账号并开启扩展同步；无外网请用 JSON 备份</div>
           <input type="file" accept="application/json,.json" data-role="import-file" style="display:none" />
           <div class="backup-msg" data-role="backup-msg"></div>
         </div>
@@ -1147,12 +1149,17 @@ export class FloatingPetController {
       this.options.onSkinChange(skinId);
     });
 
+    const syncPullBtn = shadow.querySelector<HTMLButtonElement>('[data-role="sync-pull-btn"]');
     const syncNowBtn = shadow.querySelector<HTMLButtonElement>('[data-role="sync-now-btn"]');
     const exportBtn = shadow.querySelector<HTMLButtonElement>('[data-role="export-btn"]');
     const importBtn = shadow.querySelector<HTMLButtonElement>('[data-role="import-btn"]');
 
+    syncPullBtn?.addEventListener('click', () => {
+      void this.handleSyncNow('pull');
+    });
+
     syncNowBtn?.addEventListener('click', () => {
-      void this.handleSyncNow();
+      void this.handleSyncNow('both');
     });
 
     exportBtn?.addEventListener('click', () => {
@@ -1235,23 +1242,38 @@ export class FloatingPetController {
     this.backupMsgEl.classList.toggle('error', isError);
   }
 
-  private async handleSyncNow(): Promise<void> {
-    this.setBackupMessage('正在同步到 Chrome 账号…');
+  private async handleSyncNow(direction: 'both' | 'pull' = 'both'): Promise<void> {
+    this.setBackupMessage(
+      direction === 'pull'
+        ? '⬇️ 正在从 Chrome 云端拉取并合并…'
+        : '🔄 正在拉取云端并合并上传…',
+    );
     try {
-      const res = await this.options.onSyncNow();
+      const res = await this.options.onSyncNow(direction);
       if (!res?.ok) {
         this.setBackupMessage(res?.error ?? '云同步失败，请检查 Chrome 登录状态', true);
         return;
       }
-      const bgmText =
-        typeof res.syncedBgm === 'number' && res.syncedBgm > 0
-          ? ` · ${res.syncedBgm} 条音轨`
-          : '';
-      const pulledTotal = (res.pulledVectors ?? 0) + (res.pulledBgm ?? 0);
-      const pullText = pulledTotal > 0 ? `，拉取 ${pulledTotal} 条` : '';
-      this.setBackupMessage(
-        `☁️ 已同步 ${res.syncedVectors} 条样本${bgmText}至 Chrome 账号${pullText}`,
-      );
+      const pulledVecs = res.pulledVectors ?? 0;
+      const pulledBgm = res.pulledBgm ?? 0;
+      const pulledBgmText = pulledBgm > 0 ? `、${pulledBgm} 条音轨` : '';
+      if (direction === 'pull') {
+        if ((res.remoteVectors ?? 0) === 0 && pulledBgm === 0) {
+          this.setBackupMessage('云端暂无备份（请先在旧电脑点「双向同步」，并确认同一 Chrome 账号）', true);
+        } else if (pulledVecs > 0 || pulledBgm > 0) {
+          this.setBackupMessage(`✅ 已从云端拉取 ${pulledVecs} 条样本${pulledBgmText}并合并到本地`);
+        } else {
+          this.setBackupMessage(`✅ 本地已是最新（云端共 ${res.remoteVectors ?? 0} 条样本）`);
+        }
+      } else {
+        const bgmText =
+          typeof res.syncedBgm === 'number' && res.syncedBgm > 0
+            ? ` · ${res.syncedBgm} 条音轨`
+            : '';
+        this.setBackupMessage(
+          `✅ 双向同步完成：拉取 ${pulledVecs} 条${pulledBgmText}，云端共 ${res.syncedVectors} 条样本${bgmText}`,
+        );
+      }
       this.options.onRequestRefreshStatus();
     } catch {
       this.setBackupMessage('云同步失败，请稍后重试', true);

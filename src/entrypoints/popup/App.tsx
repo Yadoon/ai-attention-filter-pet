@@ -84,16 +84,42 @@ export default function App() {
     loadStatus();
   };
 
-  const handleSyncNow = async () => {
-    setBackupMsg({ text: '正在同步到 Chrome 账号…' });
+  const handleSyncNow = async (direction: 'both' | 'pull' = 'both') => {
+    setBackupMsg({
+      text:
+        direction === 'pull'
+          ? '⬇️ 正在从 Chrome 云端拉取并合并…'
+          : '🔄 正在拉取云端并合并上传…',
+    });
     try {
-      const res = await sendMsg<SyncNowResponse>({ type: 'SYNC_NOW' });
+      const res = await sendMsg<SyncNowResponse>({ type: 'SYNC_NOW', direction });
       if (!res?.ok) {
         setBackupMsg({ text: res?.error ?? '云同步失败', error: true });
         return;
       }
-      const pullText = res.pulledVectors > 0 ? `，拉取 ${res.pulledVectors} 条` : '';
-      setBackupMsg({ text: `☁️ 已同步 ${res.syncedVectors} 条样本${pullText}` });
+      const pulledVecs = res.pulledVectors ?? 0;
+      const pulledBgm = res.pulledBgm ?? 0;
+      const pulledBgmText = pulledBgm > 0 ? `、${pulledBgm} 条音轨` : '';
+      if (direction === 'pull') {
+        if ((res.remoteVectors ?? 0) === 0 && pulledBgm === 0) {
+          setBackupMsg({
+            text: '云端暂无备份（请先在旧电脑点「双向同步」，并确认同一 Chrome 账号）',
+            error: true,
+          });
+        } else if (pulledVecs > 0 || pulledBgm > 0) {
+          setBackupMsg({
+            text: `✅ 已从云端拉取 ${pulledVecs} 条样本${pulledBgmText}并合并到本地`,
+          });
+        } else {
+          setBackupMsg({
+            text: `✅ 本地已是最新（云端共 ${res.remoteVectors ?? 0} 条样本）`,
+          });
+        }
+      } else {
+        setBackupMsg({
+          text: `✅ 双向同步完成：拉取 ${pulledVecs} 条${pulledBgmText}，云端共 ${res.syncedVectors} 条样本`,
+        });
+      }
       loadStatus();
     } catch {
       setBackupMsg({ text: '云同步失败，请稍后重试', error: true });
@@ -330,13 +356,24 @@ export default function App() {
 
       <section className="rounded-lg bg-slate-900 p-3 border border-slate-800 space-y-2">
         <div className="text-xs text-slate-300">云同步与备份</div>
-        <button
-          type="button"
-          onClick={() => void handleSyncNow()}
-          className="w-full rounded-lg px-2.5 py-1.5 text-xs font-medium border border-sky-500/45 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 transition cursor-pointer"
-        >
-          ☁️ 立即云同步（Chrome 账号自动漫游）
-        </button>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => void handleSyncNow('pull')}
+            title="只从 Chrome 云端拉取并智能合并到本地，不会覆盖云端"
+            className="rounded-lg px-2.5 py-1.5 text-xs font-medium border border-emerald-500/45 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25 transition cursor-pointer"
+          >
+            ⬇️ 从云端拉取
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleSyncNow('both')}
+            title="先拉取云端合并，再把本地最新数据同步到 Chrome 账号"
+            className="rounded-lg px-2.5 py-1.5 text-xs font-medium border border-sky-500/45 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 transition cursor-pointer"
+          >
+            🔄 双向同步
+          </button>
+        </div>
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -353,6 +390,9 @@ export default function App() {
             导入 JSON
           </button>
         </div>
+        <p className="text-[11px] text-slate-500 leading-snug">
+          需登录同一 Chrome 账号并开启扩展同步；无外网请用 JSON 备份
+        </p>
         <input
           ref={fileInputRef}
           type="file"

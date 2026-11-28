@@ -81,12 +81,16 @@ async function sendToOffscreen<T = unknown>(
   throw lastErr;
 }
 
-async function pullFromChromeSync(): Promise<{ pulledVectors: number; pulledBgm: number }> {
-  if (!browser.storage?.sync) return { pulledVectors: 0, pulledBgm: 0 };
+async function pullFromChromeSync(): Promise<{
+  pulledVectors: number;
+  pulledBgm: number;
+  remoteVectors: number;
+}> {
+  if (!browser.storage?.sync) return { pulledVectors: 0, pulledBgm: 0, remoteVectors: 0 };
   try {
     const raw = (await browser.storage.sync.get(getAllSyncKeys())) as Record<string, unknown>;
     const snapshot = unpackSyncSnapshot(raw);
-    if (!snapshot) return { pulledVectors: 0, pulledBgm: 0 };
+    if (!snapshot) return { pulledVectors: 0, pulledBgm: 0, remoteVectors: 0 };
     const res = await sendToOffscreen<
       { ok?: boolean; pulledVectors?: number; pulledBgm?: number } | undefined
     >({
@@ -96,10 +100,11 @@ async function pullFromChromeSync(): Promise<{ pulledVectors: number; pulledBgm:
     return {
       pulledVectors: res?.pulledVectors ?? 0,
       pulledBgm: res?.pulledBgm ?? 0,
+      remoteVectors: snapshot.vectors.length,
     };
   } catch (err) {
     console.warn('[AFP] Failed to pull from chrome.storage.sync:', err);
-    return { pulledVectors: 0, pulledBgm: 0 };
+    return { pulledVectors: 0, pulledBgm: 0, remoteVectors: 0 };
   }
 }
 
@@ -187,14 +192,29 @@ export default defineBackground(() => {
     }
 
     if (message?.type === 'SYNC_NOW') {
+      const direction = message.direction ?? 'both';
       (async () => {
         try {
-          const { pulledVectors, pulledBgm } = await pullFromChromeSync();
+          const { pulledVectors, pulledBgm, remoteVectors } = await pullFromChromeSync();
+          if (direction === 'pull') {
+            const res: SyncNowResponse = {
+              ok: true,
+              direction: 'pull',
+              syncedVectors: remoteVectors,
+              pulledVectors,
+              remoteVectors,
+              pulledBgm,
+            };
+            sendResponse(res);
+            return;
+          }
           const { syncedVectors, syncedBgm } = await pushToChromeSync({ pullBeforePush: false });
           const res: SyncNowResponse = {
             ok: true,
+            direction: 'both',
             syncedVectors,
             pulledVectors,
+            remoteVectors,
             syncedBgm,
             pulledBgm,
           };
@@ -202,6 +222,7 @@ export default defineBackground(() => {
         } catch (err) {
           const res: SyncNowResponse = {
             ok: false,
+            direction,
             syncedVectors: 0,
             pulledVectors: 0,
             syncedBgm: 0,
