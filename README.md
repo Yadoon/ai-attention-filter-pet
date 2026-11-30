@@ -1,15 +1,32 @@
 # AT Pet
 
-面向个人注意力主权的纯本地浏览器扩展与伴生数字宠物。通过“投喂”交互收集你的审美偏好，在 **B 站 / 小红书 / 抖音** 网页版信息流中，结合 **BGM/元数据规则 + 本地 WebGPU/WASM 语义向量 + 正负样本纠偏**，实时拦截 AI 批量水货与同质化洗稿内容。
+**保留人最宝贵的时间，去感受世界。**
 
-详细设计见 [docs/design.md](docs/design.md)。
+AT Pet 是一款面向个人注意力主权的 **纯本地 AI 浏览器扩展与伴生数字桌宠**（Chrome / Edge MV3）。通过极低摩擦的“投喂 / 误杀纠偏”交互学习你的真实品味，结合 **本地 WASM 语义向量 + CURATOR 净价值记忆治理 + 外显信号融合 + 音轨防洗脑（DSP / CLAP）+ 恰饭片段自动跳过**，在刷 B 站信息流时默默替你挡掉营销号、洗脑 BGM 与注意力噪音。
 
-## 架构特点
+- 📖 **完整使用指南**：[docs/USER_GUIDE.md](docs/USER_GUIDE.md)
+- 📋 **版本发布说明**：[CHANGELOG.md](CHANGELOG.md)
+- 📊 **公开数据集客观评测记录**：[docs/research/memory-benchmark-log.md](docs/research/memory-benchmark-log.md)
+- 🧠 **个人 Agent 记忆前沿调研**：[docs/research/personal-agent-memory-survey-2026.md](docs/research/personal-agent-memory-survey-2026.md)
+- 🏗️ **技术架构设计**：[docs/design.md](docs/design.md)
 
-* **零后端安装**：基于 WXT + Chrome MV3 `Offscreen Document` + `Transformers.js`（WebGPU 优先，自动回退 WASM）+ `IndexedDB`，纯浏览器端离线运行。
-* **被动 API 拦截优先**：在 Main World 轻量读取平台原生推荐流响应，零额外请求、不触发风控。
-* **正负样本对抗边界**：投喂写入负样本，误杀点“吐出”写入正样本白库并降权对应负样本，避免同主题优质内容被一刀切误杀。
-* **严格 Fail-Open 降级**：模型加载中或推理超时（> 500ms）时静默放行原网页卡片，绝不阻塞刷流。
+---
+
+## 核心特性（v0.1.0）
+
+- **100% 本地隐私推理（0 后端、0 运维成本）**：基于 WXT + Chrome MV3 Offscreen + `Transformers.js`（统一 `WASM + q8` 保证多设备打分完全一致）+ `IndexedDB`，所有浏览数据与偏好留在本地。
+- **v4 记忆与打分引擎（经 MicroLens-1M 公开数据集验证）**：
+  - **Top-3 Hybrid 共识打分**：有效抑制单点噪声，1% 误杀率下泛化召回率相对单点 Max-Sim 提升 **+42%**；
+  - **CURATOR 净价值毒样本自愈**：记录每条样本的命中收益与误杀惩罚，净值为负的毒样本自动退役（毒样本误杀率降低 **3 倍以上**）；
+  - **45 天 SoftForget 软遗忘**：未反复命中的临时快记忆自然退役，长期慢记忆稳定保留，口味漂移后准确率（FAMA）达 **90.3%**；
+  - **白库精确放行 + 排斥保护**：点过「误杀纠偏」的视频按 BV 号无条件放行，绝不再拦。
+- **可解释决策账单（Decision X-Ray）**：点击任何被拦卡片的拦截理由，展开 4 步决策账单（负样本对比 / 白库保护 / 外显体检 / 最终公式），黑箱变透明。
+- **音轨防洗脑与悬停试听**：支持 Audio L1 物理风格守卫（土嗨鼓点 / 洗脑循环 / 烂大街 BGM）、4 秒录指纹、可选本地 **CLAP 音频大模型** 风格泛化，以及 600ms 悬停静默 12 秒试听预警。
+- **Bilibili SponsorBlock**：自动跳过众包标记的恰饭/硬广片段。
+- **跨设备云同步与备份**：固定扩展公钥实现多台 Chrome 自动漫游，支持字段级 LWW 配置合并、90 天墓碑防复活、Int8+Base64 量化音轨同步，以及完整 JSON 导出/导入。
+- **伴生桌宠交互**：支持皮卡丘 / 守护球皮肤切换、自由拖拽、纯视觉听歌/嫌弃微表情，以及可选的「直接移除已吃掉卡片」无留白网格折叠模式。
+
+---
 
 ## 快速开始
 
@@ -17,35 +34,51 @@
 # 安装依赖
 pnpm install
 
-# 运行单元测试
-pnpm test
-
 # 类型检查
 pnpm typecheck
 
-# 本地开发（Chrome/Edge）
-pnpm dev
+# 单元测试（17 个用例）
+pnpm test
+
+# 离线公开数据集 Benchmark（首次运行自动下载 MicroLens-1M 中文标题集）
+pnpm bench
 
 # 构建生产包（输出在 .output/chrome-mv3）
 pnpm build
 ```
 
-构建完成后，在 Chrome / Edge 打开 `chrome://extensions`，开启「开发者模式」，点击「加载已解压的扩展程序」并选择 `.output/chrome-mv3` 目录即可。
+构建完成后，在 Chrome / Edge 地址栏打开 `chrome://extensions/`：
+1. 开启右上角 **「开发者模式」**；
+2. 点击 **「加载已解压的扩展程序」**；
+3. 选择本仓库下的 **`.output/chrome-mv3`** 目录即可使用。
+
+> 详细功能说明、调参建议与常见问题请阅读 [docs/USER_GUIDE.md](docs/USER_GUIDE.md)。
+
+---
 
 ## 目录结构
 
 ```text
-├── docs/design.md                       # 技术设计文档（v2.0）
+├── docs/
+│   ├── USER_GUIDE.md                              # 完整使用文档
+│   ├── design.md                                  # 架构设计文档
+│   └── research/                                  # 2026 记忆系统前沿综述 & MicroLens 评测记录
+├── scripts/
+│   ├── bench-memory.mjs                           # MicroLens-1M 离线客观评测脚本 (pnpm bench)
+│   └── copy-ort.mjs                               # ONNX Runtime WASM 运行时拷贝脚本
 ├── src/
-│   ├── adapters/                        # 站点适配器（Phase 1: B 站）
-│   ├── engine/                          # L1 规则/BGM 加权、L2 正负样本向量、Fail-Open 管线
+│   ├── adapters/                                  # 站点适配器（B 站 DOM / 折叠 / 遮罩）
+│   ├── engine/                                    # L1 规则、L2 v4 记忆打分、外显信号、音轨指纹、SponsorBlock
 │   ├── entrypoints/
-│   │   ├── background.ts                # MV3 Service Worker 调度与 Offscreen 管理
-│   │   ├── bilibili-hook.content.ts     # Main World 被动 API 拦截
-│   │   ├── bilibili.content.ts          # B 站卡片遮罩与 Undo Toast
-│   │   ├── offscreen/                   # 本地 WebGPU/WASM 推理与 IndexedDB 存储
-│   │   └── popup/                       # 宠物状态与阈值设置弹窗
-│   ├── storage/db.ts                    # Dexie IndexedDB 数据表定义
-│   └── types/                           # 统一 Schema 与 RPC 消息类型
-└── tests/engine.test.ts                 # 核心过滤引擎单元测试
+│   │   ├── background.ts                          # MV3 Service Worker 与 Chrome Sync 调度
+│   │   ├── bilibili-feed-proxy.content.ts         # 首页推荐接口过滤（推广/非视频楼层）
+│   │   ├── bilibili-hydration-probe.content.ts    # MAIN-world Vue 3 Hydration 探针
+│   │   ├── bilibili.content.ts                    # B 站内容脚本、悬停试听与交互编排
+│   │   ├── offscreen/                             # 本地 WASM (bge-small-zh & CLAP) 推理与 IndexedDB
+│   │   └── popup/                                 # 工具栏快捷弹窗
+│   ├── storage/                                   # Dexie 数据库 & Chrome Sync 量化分片编解码
+│   ├── types/                                     # 统一数据模型与 RPC 消息协议
+│   └── ui/                                        # Shadow DOM 伴生桌宠抽屉、皮肤与决策账单
+├── tests/                                         # 单元测试（引擎 + 同步编解码）
+└── CHANGELOG.md                                   # 版本发布记录
 ```
