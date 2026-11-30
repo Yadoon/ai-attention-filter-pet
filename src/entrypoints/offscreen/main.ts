@@ -64,35 +64,6 @@ if (env.backends?.onnx?.wasm) {
   env.backends.onnx.wasm.proxy = false;
 }
 
-let cachedWebGpuSupport: Promise<boolean> | null = null;
-
-/**
- * Probe whether a real WebGPU adapter is available before passing `device: 'webgpu'`
- * to ONNX Runtime Web. Merely checking `'gpu' in navigator` is insufficient: when no
- * GPU adapter exists (e.g. hardware acceleration off or blocklisted GPU), attempting
- * `device: 'webgpu'` first poisons ORT's shared JSEP backend so that the subsequent
- * `device: 'wasm'` fallback also fails with `ERR: [webgpu] Failed to get GPU adapter`.
- */
-function canUseWebGpu(): Promise<boolean> {
-  if (cachedWebGpuSupport) return cachedWebGpuSupport;
-  cachedWebGpuSupport = (async () => {
-    if (typeof navigator === 'undefined' || !('gpu' in navigator)) return false;
-    try {
-      const gpu = (
-        navigator as Navigator & {
-          gpu?: { requestAdapter?: () => Promise<unknown | null> };
-        }
-      ).gpu;
-      if (!gpu?.requestAdapter) return false;
-      const adapter = await gpu.requestAdapter();
-      return adapter != null;
-    } catch {
-      return false;
-    }
-  })();
-  return cachedWebGpuSupport;
-}
-
 class TransformersEmbeddingProvider implements InferenceProvider {
   readonly name = MODEL_ID;
   readonly mode: EmbedderMode = 'neural';
@@ -114,27 +85,27 @@ class TransformersEmbeddingProvider implements InferenceProvider {
     this.loading = true;
     this.lastError = null;
     this.loadingPromise = (async () => {
-      const hasWebGpu = await canUseWebGpu();
-      const devices: Array<'webgpu' | 'wasm'> = hasWebGpu ? ['webgpu', 'wasm'] : ['wasm'];
+      // Always run q8 quantized embeddings on WASM for numerical stability and
+      // bit-consistent scores across all devices (WebGPU + q8 dequantization can
+      // collapse cosine similarities to 0.76-0.82 for unrelated Chinese titles).
+      const device = 'wasm' as const;
 
       for (const host of REMOTE_HOSTS) {
         env.remoteHost = host;
-        for (const device of devices) {
-          try {
-            console.info(`[AFP] Loading ${MODEL_ID} from ${host} (${device})...`);
-            const loaded = await pipeline('feature-extraction', MODEL_ID, {
-              device,
-              dtype: 'q8',
-            });
-            this.extractor = loaded as unknown as FeatureExtractionPipeline;
-            this.backend = device;
-            this.lastError = null;
-            console.info(`[AFP] Loaded ${MODEL_ID} on ${device}`);
-            return true;
-          } catch (err) {
-            this.lastError = err instanceof Error ? err.message : String(err);
-            console.warn(`[AFP] Failed to load ${MODEL_ID} from ${host} (${device}):`, err);
-          }
+        try {
+          console.info(`[AFP] Loading ${MODEL_ID} from ${host} (${device})...`);
+          const loaded = await pipeline('feature-extraction', MODEL_ID, {
+            device,
+            dtype: 'q8',
+          });
+          this.extractor = loaded as unknown as FeatureExtractionPipeline;
+          this.backend = device;
+          this.lastError = null;
+          console.info(`[AFP] Loaded ${MODEL_ID} on ${device}`);
+          return true;
+        } catch (err) {
+          this.lastError = err instanceof Error ? err.message : String(err);
+          console.warn(`[AFP] Failed to load ${MODEL_ID} from ${host} (${device}):`, err);
         }
       }
       return false;
@@ -191,28 +162,25 @@ class ClapAudioEmbeddingProvider {
 
     this.loading = true;
     this.loadingPromise = (async () => {
-      const hasWebGpu = await canUseWebGpu();
-      const devices: Array<'webgpu' | 'wasm'> = hasWebGpu ? ['webgpu', 'wasm'] : ['wasm'];
+      const device = 'wasm' as const;
 
       for (const host of REMOTE_HOSTS) {
         env.remoteHost = host;
-        for (const device of devices) {
-          try {
-            console.info(`[AFP] Loading CLAP audio encoder (${CLAP_MODEL_ID}) from ${host} (${device})...`);
-            const [proc, mdl] = await Promise.all([
-              AutoProcessor.from_pretrained(CLAP_MODEL_ID),
-              ClapAudioModelWithProjection.from_pretrained(CLAP_MODEL_ID, {
-                device,
-                dtype: 'q8',
-              }),
-            ]);
-            this.processor = proc;
-            this.model = mdl;
-            console.info(`[AFP] Loaded CLAP audio encoder on ${device}`);
-            return true;
-          } catch (err) {
-            console.warn(`[AFP] Failed to load CLAP from ${host} (${device}):`, err);
-          }
+        try {
+          console.info(`[AFP] Loading CLAP audio encoder (${CLAP_MODEL_ID}) from ${host} (${device})...`);
+          const [proc, mdl] = await Promise.all([
+            AutoProcessor.from_pretrained(CLAP_MODEL_ID),
+            ClapAudioModelWithProjection.from_pretrained(CLAP_MODEL_ID, {
+              device,
+              dtype: 'q8',
+            }),
+          ]);
+          this.processor = proc;
+          this.model = mdl;
+          console.info(`[AFP] Loaded CLAP audio encoder on ${device}`);
+          return true;
+        } catch (err) {
+          console.warn(`[AFP] Failed to load CLAP from ${host} (${device}):`, err);
         }
       }
       return false;
@@ -1015,7 +983,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       await pruneNegativeBankIfNeeded();
       await loadStateFromDb();
       if (neuralProvider.isReady()) {
-        void upgradeNgramVectorsToNeural();
+        void upgradeNgramVectorsToNeural().then(() => cleanupLegacyVectorSnippets());
       }
 
       const res: ImportDataResponse = {
@@ -1250,10 +1218,68 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
   }
 }
 
+/**
+ * One-time idempotent migration after unifying all devices onto WASM + q8:
+ * re-embed existing vectors so any embeddings previously produced by buggy
+ * WebGPU + q8 dequantization are replaced with clean WASM q8 embeddings.
+ */
+async function reembedLegacyWebGpuVectorsIfNeeded(): Promise<void> {
+  if (!neuralProvider.isReady()) return;
+  try {
+    if (window.localStorage.getItem('afp_wasm_reembed_v1') === '1') return;
+  } catch {
+    return;
+  }
+
+  const all = await db.vectors.toArray();
+  if (all.length === 0) {
+    try {
+      window.localStorage.setItem('afp_wasm_reembed_v1', '1');
+    } catch {
+      // Ignore storage error.
+    }
+    return;
+  }
+
+  let updated = 0;
+  let allSucceeded = true;
+  const CHUNK = 4;
+  for (let i = 0; i < all.length; i += CHUNK) {
+    const slice = all.slice(i, i + CHUNK);
+    const cleanTexts = slice.map((v) => v.text.split(' | ')[0].trim() || v.text);
+    try {
+      const embeddings = await neuralProvider.embedTexts(cleanTexts);
+      for (let j = 0; j < slice.length; j++) {
+        await db.vectors.update(slice[j].id, {
+          text: cleanTexts[j],
+          embedding: Array.from(embeddings[j]),
+          embedder: 'neural',
+        });
+        updated += 1;
+      }
+    } catch {
+      allSucceeded = false;
+    }
+  }
+
+  if (updated > 0) {
+    console.info(`[AFP] Re-embedded ${updated} vectors on unified WASM q8 backend`);
+    await loadStateFromDb();
+  }
+  if (allSucceeded) {
+    try {
+      window.localStorage.setItem('afp_wasm_reembed_v1', '1');
+    } catch {
+      // Ignore storage error.
+    }
+  }
+}
+
 void (async () => {
   await loadStateFromDb();
   const ok = await neuralProvider.init();
   if (ok) {
+    await reembedLegacyWebGpuVectorsIfNeeded();
     await upgradeNgramVectorsToNeural();
     await cleanupLegacyVectorSnippets();
   }
