@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "bench": "node scripts/bench-memory.mjs",
     "postinstall": "node scripts/copy-ort.mjs && wxt prepare"
   },
   "dependencies": {
