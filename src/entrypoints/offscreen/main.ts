@@ -14,6 +14,7 @@ import { extractTopKeywords } from '@/engine/keywords';
 import { createEmptyRuleSet, type L1RuleSet } from '@/engine/l1-rules';
 import {
   buildEmbeddingText,
+  computeCuratorNextWeight,
   l2Normalize,
   type AnchorVector,
   type EmbedderMode,
@@ -368,6 +369,25 @@ async function loadStateFromDb(): Promise<void> {
         DEFAULT_FILTER_CONFIG.inferenceTimeoutMs,
       ),
     };
+
+    // One-time migration from WebGPU-era inflated thresholds (>=0.72) to calibrated WASM q8 v4 defaults.
+    try {
+      if (window.localStorage.getItem('afp_v4_threshold_migrated_v1') !== '1') {
+        if (config.l2Threshold >= 0.72) {
+          config.l2Threshold = DEFAULT_FILTER_CONFIG.l2Threshold;
+          config.positiveMinSim = DEFAULT_FILTER_CONFIG.positiveMinSim;
+          config.positiveAlpha = DEFAULT_FILTER_CONFIG.positiveAlpha;
+          writeConfigToStorage(config, Date.now(), [
+            'l2Threshold',
+            'positiveMinSim',
+            'positiveAlpha',
+          ]);
+        }
+        window.localStorage.setItem('afp_v4_threshold_migrated_v1', '1');
+      }
+    } catch {
+      // Non-fatal.
+    }
   }
 
   const nextRules = createEmptyRuleSet();
@@ -387,6 +407,9 @@ async function loadStateFromDb(): Promise<void> {
     embedder: v.embedder ?? 'neural',
     text: v.text,
     weight: v.weight,
+    hitCount: v.hitCount ?? 0,
+    spitCount: v.spitCount ?? 0,
+    createdAt: v.createdAt,
     lastHitAt: v.lastHitAt,
   }));
 
@@ -505,14 +528,38 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       });
       const itemMap = new Map(msg.items.map((item) => [item.item_id, item]));
       let eatenNow = 0;
+      const hitAnchorIds = new Set<string>();
       for (const decision of result.decisions) {
         if (decision.blocked) {
           eatenNow += 1;
+          if (decision.layer === 'L2' && decision.matchedAnchorId) {
+            hitAnchorIds.add(decision.matchedAnchorId);
+          }
           const item = itemMap.get(decision.item_id);
           if (item) {
             recordRecentEaten(item.item_id, item.title, decision.reason ?? '自动拦截');
           }
         }
+      }
+      if (hitAnchorIds.size > 0) {
+        const hitNow = Date.now();
+        for (const anchor of cachedAnchors) {
+          if (hitAnchorIds.has(anchor.id)) {
+            anchor.hitCount = (anchor.hitCount ?? 0) + 1;
+            anchor.lastHitAt = hitNow;
+          }
+        }
+        void (async () => {
+          for (const id of hitAnchorIds) {
+            const existing = await db.vectors.get(id);
+            if (existing) {
+              await db.vectors.update(id, {
+                hitCount: (existing.hitCount ?? 0) + 1,
+                lastHitAt: hitNow,
+              });
+            }
+          }
+        })();
       }
       if (eatenNow > 0) {
         void incrementDailyStat('eatenCount', eatenNow);
@@ -593,18 +640,31 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
     }
 
     case 'SPIT_ITEM': {
-      const { item, matchedAnchorId } = msg;
+      const { item, matchedAnchorId, matchedAnchorIds } = msg;
       const now = Date.now();
 
       if (item.author_id) {
         authorPositiveCounts[item.author_id] = (authorPositiveCounts[item.author_id] ?? 0) + 1;
       }
 
-      if (matchedAnchorId) {
-        const existingNeg = await db.vectors.get(matchedAnchorId);
+      const culpritIds =
+        Array.isArray(matchedAnchorIds) && matchedAnchorIds.length > 0
+          ? matchedAnchorIds
+          : matchedAnchorId
+            ? [matchedAnchorId]
+            : [];
+      for (const culpritId of culpritIds) {
+        const existingNeg = await db.vectors.get(culpritId);
         if (existingNeg) {
-          await db.vectors.update(matchedAnchorId, {
-            weight: Math.max(0.4, Number((existingNeg.weight * 0.8).toFixed(2))),
+          const nextSpitCount = (existingNeg.spitCount ?? 0) + 1;
+          const nextWeight = computeCuratorNextWeight(
+            existingNeg.weight,
+            existingNeg.hitCount ?? 0,
+            nextSpitCount,
+          );
+          await db.vectors.update(culpritId, {
+            weight: nextWeight,
+            spitCount: nextSpitCount,
             lastHitAt: now,
           });
         }
@@ -1020,6 +1080,8 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
           iid: v.itemId,
           t: v.text.slice(0, 120),
           w: v.weight,
+          ...(v.hitCount ? { h: v.hitCount } : {}),
+          ...(v.spitCount ? { s: v.spitCount } : {}),
           c: v.createdAt,
           l: v.lastHitAt,
         })),
@@ -1169,6 +1231,8 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
           if (s.l > existing.lastHitAt) {
             await db.vectors.update(s.id, {
               weight: s.w,
+              hitCount: Math.max(existing.hitCount ?? 0, s.h ?? 0),
+              spitCount: Math.max(existing.spitCount ?? 0, s.s ?? 0),
               lastHitAt: s.l,
             });
             pulledVectors += 1;
@@ -1197,6 +1261,8 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
                 embedding: Array.from(embeddings[j]),
                 embedder: provider.mode ?? 'neural',
                 weight: s.w,
+                hitCount: s.h ?? 0,
+                spitCount: s.s ?? 0,
                 createdAt: s.c,
                 lastHitAt: s.l,
               });

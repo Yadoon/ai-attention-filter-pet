@@ -11,8 +11,12 @@ export interface VectorRecord {
   embedding: number[];
   /** Which embedder produced this vector ('neural' for bge-small-zh, 'ngram' for offline fallback). */
   embedder?: 'neural' | 'ngram';
-  /** Weight in (0, 1]; down-weighted when a user spits out a false positive. */
+  /** Weight in (0, 1]; down-weighted by CURATOR net-value when a user spits out a false positive. */
   weight: number;
+  /** Number of times this anchor helped block a matching card (promotes fast -> slow tier). */
+  hitCount?: number;
+  /** Number of times this anchor contributed to a user-spit false positive (CURATOR penalty). */
+  spitCount?: number;
   createdAt: number;
   lastHitAt: number;
 }

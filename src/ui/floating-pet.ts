@@ -829,7 +829,7 @@ export class FloatingPetController {
             <span>语义拦截阈值（越低越严格）</span>
             <span data-role="threshold-val" style="color:#38bdf8;font-family:monospace">${DEFAULT_FILTER_CONFIG.l2Threshold.toFixed(2)}</span>
           </div>
-          <input type="range" min="0.55" max="0.95" step="0.01" value="${DEFAULT_FILTER_CONFIG.l2Threshold}" data-role="threshold" />
+          <input type="range" min="0.45" max="0.85" step="0.01" value="${DEFAULT_FILTER_CONFIG.l2Threshold}" data-role="threshold" />
 
           <div class="section-title" style="margin-top:8px;margin-bottom:4px">
             <span>白库排斥系数 α（越小保护越柔和）</span>
@@ -841,7 +841,7 @@ export class FloatingPetController {
             <span>白库触发门槛（高于此相似度才保护）</span>
             <span data-role="pos-min-val" style="color:#34d399;font-family:monospace">${DEFAULT_FILTER_CONFIG.positiveMinSim.toFixed(2)}</span>
           </div>
-          <input type="range" min="0.50" max="0.95" step="0.01" value="${DEFAULT_FILTER_CONFIG.positiveMinSim}" data-role="pos-min" />
+          <input type="range" min="0.45" max="0.90" step="0.01" value="${DEFAULT_FILTER_CONFIG.positiveMinSim}" data-role="pos-min" />
         </div>
 
         <label class="toggle-row">

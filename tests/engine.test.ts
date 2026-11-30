@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyRuleSet, evaluateL1 } from '@/engine/l1-rules';
 import {
+  computeCuratorNextWeight,
   l2Normalize,
   scoreAgainstAnchors,
+  SOFT_FORGET_MS,
   type AnchorVector,
   type InferenceProvider,
 } from '@/engine/l2-vector';
@@ -140,6 +142,89 @@ describe('Pipeline Fail-Open degradation', () => {
     );
     expect(decision.blocked).toBe(false);
     expect(decision.reason).toBe('白库精确放行');
+  });
+
+  it('v4: enforces CURATOR net-value eviction, Top-3 Hybrid consensus, and 45-day SoftForget', () => {
+    const now = Date.now();
+    // 1. CURATOR net-value penalty drops poison anchor below 0.35 after repeated spits
+    expect(computeCuratorNextWeight(1.0, 0, 1)).toBe(0.2);
+    expect(computeCuratorNextWeight(1.0, 5, 1)).toBe(0.65);
+
+    // 2. Evicted poison anchor (weight <= 0.35) is ignored even with 1.0 similarity
+    const evictedRes = scoreAgainstAnchors(
+      'BV_EVICT',
+      l2Normalize(new Float32Array([1, 0, 0])),
+      [
+        {
+          id: 'neg:poison',
+          polarity: 'negative',
+          embedding: l2Normalize(new Float32Array([1, 0, 0])),
+          weight: 0.2,
+          hitCount: 0,
+          spitCount: 2,
+          lastHitAt: now,
+        },
+      ],
+      DEFAULT_FILTER_CONFIG,
+      now,
+    );
+    expect(evictedRes.blocked).toBe(false);
+
+    // 3. SoftForget retires un-proven fast anchor (hitCount < 2, >45 days old),
+    //    but retains proven slow anchor (hitCount >= 2, >45 days old)
+    const oldTs = now - SOFT_FORGET_MS - 86_400_000;
+    const softForgot = scoreAgainstAnchors(
+      'BV_OLD_FAST',
+      l2Normalize(new Float32Array([1, 0, 0])),
+      [
+        {
+          id: 'neg:old-fast',
+          polarity: 'negative',
+          embedding: l2Normalize(new Float32Array([1, 0, 0])),
+          weight: 1.0,
+          hitCount: 1,
+          createdAt: oldTs,
+          lastHitAt: oldTs,
+        },
+      ],
+      DEFAULT_FILTER_CONFIG,
+      now,
+    );
+    expect(softForgot.blocked).toBe(false);
+
+    const retainedSlow = scoreAgainstAnchors(
+      'BV_OLD_SLOW',
+      l2Normalize(new Float32Array([1, 0, 0])),
+      [
+        {
+          id: 'neg:old-slow',
+          polarity: 'negative',
+          embedding: l2Normalize(new Float32Array([1, 0, 0])),
+          weight: 1.0,
+          hitCount: 3,
+          createdAt: oldTs,
+          lastHitAt: oldTs,
+        },
+      ],
+      DEFAULT_FILTER_CONFIG,
+      now,
+    );
+    expect(retainedSlow.blocked).toBe(true);
+
+    // 4. Top-3 Hybrid suppresses a single borderline outlier (0.60, 0.20, 0.20 -> 0.45*0.60 + 0.55*0.333 = 0.453 < 0.56)
+    const probe = l2Normalize(new Float32Array([0.6, 0.8, 0]));
+    const outlierBlocked = scoreAgainstAnchors(
+      'BV_OUTLIER',
+      probe,
+      [
+        { id: 'neg:a', polarity: 'negative', embedding: l2Normalize(new Float32Array([1, 0, 0])), weight: 1, lastHitAt: now },
+        { id: 'neg:b', polarity: 'negative', embedding: l2Normalize(new Float32Array([0, 0, 1])), weight: 1, lastHitAt: now },
+        { id: 'neg:c', polarity: 'negative', embedding: l2Normalize(new Float32Array([0.2, 0.1, 0.97])), weight: 1, lastHitAt: now },
+      ],
+      DEFAULT_FILTER_CONFIG,
+      now,
+    );
+    expect(outlierBlocked.blocked).toBe(false);
   });
 });
 

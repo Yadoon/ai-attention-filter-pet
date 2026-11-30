@@ -11,6 +11,10 @@ export interface SyncedVectorItem {
   /** Truncated embedding text (title | tags) for local re-embedding on another device. */
   t: string;
   w: number;
+  /** Optional CURATOR hitCount (positive reinforcement). */
+  h?: number;
+  /** Optional CURATOR spitCount (false positive penalty). */
+  s?: number;
   c: number;
   l: number;
 }

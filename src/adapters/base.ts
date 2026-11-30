@@ -7,7 +7,12 @@ export interface CardBinding {
 
 export interface AdapterCallbacks {
   onFeed: (item: NormalizedItem, element: HTMLElement) => void;
-  onSpit: (item: NormalizedItem, element: HTMLElement, matchedAnchorId?: string) => void;
+  onSpit: (
+    item: NormalizedItem,
+    element: HTMLElement,
+    matchedAnchorId?: string,
+    matchedAnchorIds?: string[],
+  ) => void;
 }
 
 /**

@@ -21,7 +21,7 @@ export interface PetDataBackup {
 export type ExtensionMessage =
   | { type: 'EVALUATE_BATCH'; items: NormalizedItem[] }
   | { type: 'FEED_ITEM'; item: NormalizedItem; blockAuthor?: boolean }
-  | { type: 'SPIT_ITEM'; item: NormalizedItem; matchedAnchorId?: string }
+  | { type: 'SPIT_ITEM'; item: NormalizedItem; matchedAnchorId?: string; matchedAnchorIds?: string[] }
   | { type: 'UNDO_FEED'; itemId: string }
   | { type: 'GET_STATUS' }
   | { type: 'RETRY_MODEL_LOAD' }

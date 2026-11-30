@@ -61,6 +61,19 @@ function parseLine(line) {
   return { id, cleanTitle, tags };
 }
 
+async function ensureDatasetDownloaded() {
+  if (fs.existsSync(TITLE_CSV)) return;
+  fs.mkdirSync(CACHE_DIR, { recursive: true });
+  console.log(`Downloading MicroLens-1M Chinese titles (~9.3MB) from ${TITLE_URL}...`);
+  const res = await fetch(TITLE_URL);
+  if (!res.ok) {
+    throw new Error(`Failed to download ${TITLE_URL}: HTTP ${res.status}`);
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  fs.writeFileSync(TITLE_CSV, buf);
+  console.log(`Saved ${(buf.length / 1024 / 1024).toFixed(2)} MB to ${TITLE_CSV}`);
+}
+
 function loadDatasetSample(perTopic = 180) {
   if (!fs.existsSync(TITLE_CSV)) {
     throw new Error(`Missing ${TITLE_CSV}. Download from ${TITLE_URL}`);
@@ -416,6 +429,7 @@ function evalMemoryPolicies(byTopic, topics, thMax, thHybrid) {
 }
 
 async function main() {
+  await ensureDatasetDownloaded();
   const items = loadDatasetSample(180);
   const embedded = await loadOrComputeEmbeddings(items);
   const byTopic = new Map();

@@ -411,7 +411,7 @@ export class BilibiliAdapter implements SiteAdapter {
       e.preventDefault();
       e.stopPropagation();
       this.restoreCard(element);
-      callbacks.onSpit(item, element, decision.matchedAnchorId);
+      callbacks.onSpit(item, element, decision.matchedAnchorId, decision.matchedAnchorIds);
     });
 
     actions.append(peekBtn, spitBtn);

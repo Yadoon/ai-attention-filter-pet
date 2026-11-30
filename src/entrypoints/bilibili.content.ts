@@ -407,10 +407,10 @@ export default defineContentScript({
           // Fail gracefully if background is reloading.
         }
       },
-      onSpit: async (item, _element, matchedAnchorId) => {
+      onSpit: async (item, _element, matchedAnchorId, matchedAnchorIds) => {
         pet.triggerSpit();
         try {
-          await sendMessage({ type: 'SPIT_ITEM', item, matchedAnchorId });
+          await sendMessage({ type: 'SPIT_ITEM', item, matchedAnchorId, matchedAnchorIds });
           refreshPetStatus();
         } catch {
           // Ignore RPC error on unload.

@@ -57,8 +57,10 @@ export interface FilterDecision {
   layer: FilterLayer;
   score: number;
   reason?: string;
-  /** ID of the negative anchor that triggered L2 blocking (used for spit down-weighting). */
+  /** ID of the primary negative anchor that triggered L2 blocking. */
   matchedAnchorId?: string;
+  /** Up to top-3 contributing negative anchor IDs (used for CURATOR net-value penalty on spit). */
+  matchedAnchorIds?: string[];
   /** Short title of the matched negative anchor for user-facing transparency. */
   matchedTitle?: string;
   /** Detailed scoring breakdown for optional debug overlay. */
@@ -101,9 +103,9 @@ export interface FilterConfig {
 }
 
 export const DEFAULT_FILTER_CONFIG: FilterConfig = {
-  l2Threshold: 0.78,
-  positiveAlpha: 0.18,
-  positiveMinSim: 0.82,
+  l2Threshold: 0.56,
+  positiveAlpha: 0.25,
+  positiveMinSim: 0.62,
   inferenceTimeoutMs: 12000,
   enableL2: true,
   petSkin: 'pikachu',
