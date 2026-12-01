@@ -886,7 +886,7 @@ export class FloatingPetController {
           </label>
 
           <label class="toggle-row">
-            <span>顺手藏起直播 / 番剧 / 漫画卡片</span>
+            <span>顺手藏起直播 / 番剧 / 课堂 / 游戏卡片</span>
             <input type="checkbox" ${DEFAULT_FILTER_CONFIG.hideFloorCards ? 'checked' : ''} data-role="hide-floor" />
           </label>
 

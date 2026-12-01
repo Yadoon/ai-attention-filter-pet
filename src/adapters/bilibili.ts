@@ -688,9 +688,13 @@ export class BilibiliAdapter implements SiteAdapter {
       });
     }
 
-    // Hide standalone non-video floor cards (.floor-single-card) if any were SSR-rendered.
+    // Hide standalone non-video floor cards (.floor-single-card) and video-page non-video cards
+    // (Cheese/Classroom, Game download, Live, Operator cards in rec-list; never touches .video-page-card-small).
+    // Uses display:none (not DOM .remove()) so Vue 3 reconciliation never breaks on SPA navigation.
     if (hideFloorCards) {
-      const floorCards = document.querySelectorAll<HTMLElement>('.floor-single-card');
+      const floorCards = document.querySelectorAll<HTMLElement>(
+        '.floor-single-card, .video-page-special-card-small, .video-page-game-card-small, .video-page-operator-card-small, .video-page-live-card-small',
+      );
       for (const el of floorCards) {
         if (el.closest('#biliMainHeader, .bili-header, header')) continue;
         if (el.dataset.afpHiddenKind) continue;
