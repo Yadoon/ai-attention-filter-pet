@@ -255,6 +255,15 @@ export default defineContentScript({
         refreshPetStatus();
         scheduleRescanVisible(100);
       },
+      onPurgeRetiredVectors: async () => {
+        await sendMessage({ type: 'PURGE_RETIRED_VECTORS' });
+        refreshPetStatus();
+      },
+      onRestoreVector: async (id) => {
+        await sendMessage({ type: 'RESTORE_VECTOR_WEIGHT', id });
+        refreshPetStatus();
+        scheduleRescanVisible(100);
+      },
       onCaptureBgm: async (severity, onProgress) => {
         const video = document.querySelector<HTMLVideoElement>('video');
         if (!video) {

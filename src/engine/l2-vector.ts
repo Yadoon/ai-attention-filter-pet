@@ -10,6 +10,7 @@ export interface AnchorVector {
   embedding: Float32Array;
   embedder?: EmbedderMode;
   text?: string;
+  zone?: string;
   weight: number;
   hitCount?: number;
   spitCount?: number;
@@ -117,6 +118,7 @@ export function scoreAgainstAnchors(
   mode: EmbedderMode = 'neural',
   signal?: SignalAdjustment,
   itemTitle?: string,
+  itemZone?: string,
 ): FilterDecision {
   const activeNeg: Array<{ score: number; id: string; title?: string }> = [];
   let maxPosScore = 0;
@@ -155,7 +157,11 @@ export function scoreAgainstAnchors(
         }
       }
       const sim = dotProduct(embedding, anchor.embedding);
-      const effective = sim * anchor.weight * computeTimeDecay(anchor.lastHitAt, now);
+      let zoneAdj = 0;
+      if (mode === 'neural' && itemZone && anchor.zone) {
+        zoneAdj = itemZone === anchor.zone ? 0.03 : -0.06;
+      }
+      const effective = (sim + zoneAdj) * anchor.weight * computeTimeDecay(anchor.lastHitAt, now);
       if (effective > 0) {
         activeNeg.push({ score: effective, id: anchor.id, title: anchorTitle });
       }

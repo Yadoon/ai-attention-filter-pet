@@ -15,7 +15,9 @@ import { createEmptyRuleSet, type L1RuleSet } from '@/engine/l1-rules';
 import {
   buildEmbeddingText,
   computeCuratorNextWeight,
+  CURATOR_EVICT_WEIGHT,
   l2Normalize,
+  SOFT_FORGET_MS,
   type AnchorVector,
   type EmbedderMode,
   type InferenceProvider,
@@ -406,6 +408,7 @@ async function loadStateFromDb(): Promise<void> {
     embedding: new Float32Array(v.embedding),
     embedder: v.embedder ?? 'neural',
     text: v.text,
+    zone: v.zone,
     weight: v.weight,
     hitCount: v.hitCount ?? 0,
     spitCount: v.spitCount ?? 0,
@@ -615,6 +618,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
           platform: item.platform,
           itemId: item.item_id,
           text,
+          zone: item.zone,
           embedding: Array.from(embedding),
           embedder: activeProvider.mode ?? 'neural',
           weight: 1.0,
@@ -681,6 +685,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
           platform: item.platform,
           itemId: item.item_id,
           text,
+          zone: item.zone,
           embedding: Array.from(embedding),
           embedder: activeProvider.mode ?? 'neural',
           weight: 1.0,
@@ -747,6 +752,30 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
           id: a.id,
           title: (a.text?.split(' | ')[0] ?? a.id).slice(0, 26),
         }));
+      const nowTs = Date.now();
+      let slowCount = 0;
+      let fastCount = 0;
+      let softForgotCount = 0;
+      const evictedItems: Array<{ id: string; title: string; spitCount: number }> = [];
+      for (const a of cachedAnchors) {
+        if (a.polarity !== 'negative') continue;
+        if (a.weight <= CURATOR_EVICT_WEIGHT) {
+          evictedItems.push({
+            id: a.id,
+            title: (a.text?.split(' | ')[0] ?? a.id).slice(0, 24),
+            spitCount: a.spitCount ?? 1,
+          });
+        } else if ((a.hitCount ?? 0) >= 2) {
+          slowCount += 1;
+        } else {
+          const lastActive = Math.max(a.lastHitAt, a.createdAt ?? 0);
+          if (nowTs - lastActive > SOFT_FORGET_MS) {
+            softForgotCount += 1;
+          } else {
+            fastCount += 1;
+          }
+        }
+      }
       const status: PetStatus = {
         modelReady: neuralProvider.isReady(),
         modelLoading: neuralProvider.loading,
@@ -768,6 +797,13 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
           severity: b.severity,
           embedder: b.embedder ?? 'dsp',
         })),
+        memoryHealth: {
+          slowCount,
+          fastCount,
+          softForgotCount,
+          evictedCount: evictedItems.length,
+          evictedItems: evictedItems.slice(0, 10),
+        },
         config,
       };
       return status;
@@ -880,6 +916,41 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       await db.vectors.delete(msg.id);
       recordTombstone('v', msg.id);
       await loadStateFromDb();
+      return { ok: true };
+    }
+
+    case 'PURGE_RETIRED_VECTORS': {
+      const now = Date.now();
+      const negatives = await db.vectors.where('polarity').equals('negative').toArray();
+      const retiredIds: string[] = [];
+      for (const v of negatives) {
+        const isEvicted = v.weight <= CURATOR_EVICT_WEIGHT;
+        const lastActive = Math.max(v.lastHitAt, v.createdAt ?? 0);
+        const isSoftForgot = (v.hitCount ?? 0) < 2 && now - lastActive > SOFT_FORGET_MS;
+        if (isEvicted || isSoftForgot) {
+          retiredIds.push(v.id);
+        }
+      }
+      if (retiredIds.length > 0) {
+        await db.vectors.bulkDelete(retiredIds);
+        for (const id of retiredIds) {
+          recordTombstone('v', id, now);
+        }
+        await loadStateFromDb();
+      }
+      return { ok: true, purged: retiredIds.length };
+    }
+
+    case 'RESTORE_VECTOR_WEIGHT': {
+      const existing = await db.vectors.get(msg.id);
+      if (existing) {
+        await db.vectors.update(msg.id, {
+          weight: 1.0,
+          spitCount: 0,
+          lastHitAt: Date.now(),
+        });
+        await loadStateFromDb();
+      }
       return { ok: true };
     }
 
@@ -1079,6 +1150,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
           pl: v.platform,
           iid: v.itemId,
           t: v.text.slice(0, 120),
+          ...(v.zone ? { z: v.zone } : {}),
           w: v.weight,
           ...(v.hitCount ? { h: v.hitCount } : {}),
           ...(v.spitCount ? { s: v.spitCount } : {}),
@@ -1258,6 +1330,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
                 platform: s.pl,
                 itemId: s.iid,
                 text: s.t,
+                zone: s.z,
                 embedding: Array.from(embeddings[j]),
                 embedder: provider.mode ?? 'neural',
                 weight: s.w,

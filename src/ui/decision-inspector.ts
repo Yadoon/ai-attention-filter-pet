@@ -366,7 +366,9 @@ export function openDecisionInspector(
 
     <div class="video-meta">
       <div class="video-title">${escapeHtml(item.title)}</div>
-      <div class="video-sub">UP主：${escapeHtml(item.author_name || '未知')} · ${escapeHtml(item.item_id)}</div>
+      <div class="video-sub">UP主：${escapeHtml(item.author_name || '未知')}${
+        item.zone ? ` · 分区：${escapeHtml(item.zone)}` : ''
+      } · ${escapeHtml(item.item_id)}</div>
     </div>
 
     ${stepsHtml}

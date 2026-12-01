@@ -7,6 +7,8 @@ export interface VectorRecord {
   platform: Platform;
   itemId: string;
   text: string;
+  /** Coarse content zone/category (e.g. 游戏 / 科技 / 美食). */
+  zone?: string;
   /** L2-normalized embedding stored as plain number array for IndexedDB portability. */
   embedding: number[];
   /** Which embedder produced this vector ('neural' for bge-small-zh, 'ngram' for offline fallback). */

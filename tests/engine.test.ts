@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolveBilibiliZone } from '@/engine/bilibili-zones';
 import { createEmptyRuleSet, evaluateL1 } from '@/engine/l1-rules';
 import {
   computeCuratorNextWeight,
@@ -225,6 +226,43 @@ describe('Pipeline Fail-Open degradation', () => {
       now,
     );
     expect(outlierBlocked.blocked).toBe(false);
+
+    // 5. Bilibili coarse zone resolver & cross-zone guard / same-zone boost
+    expect(resolveBilibiliZone(17, '单机游戏')).toBe('游戏');
+    expect(resolveBilibiliZone(undefined, '美食制作')).toBe('美食');
+    const borderVec = l2Normalize(new Float32Array([0.55, 0.835, 0]));
+    const baseAnchor: AnchorVector = {
+      id: 'neg:tech',
+      polarity: 'negative',
+      zone: '科技',
+      embedding: l2Normalize(new Float32Array([1, 0, 0])),
+      weight: 1,
+      lastHitAt: now,
+    };
+    const sameZoneRes = scoreAgainstAnchors(
+      'BV_SAME_ZONE',
+      borderVec,
+      [baseAnchor],
+      DEFAULT_FILTER_CONFIG,
+      now,
+      'neural',
+      undefined,
+      'AI 工具评测',
+      '科技',
+    );
+    const diffZoneRes = scoreAgainstAnchors(
+      'BV_DIFF_ZONE',
+      borderVec,
+      [baseAnchor],
+      DEFAULT_FILTER_CONFIG,
+      now,
+      'neural',
+      undefined,
+      '炭火烤肉评测',
+      '美食',
+    );
+    expect(sameZoneRes.blocked).toBe(true); // 0.55 + 0.03 = 0.58 > 0.56
+    expect(diffZoneRes.blocked).toBe(false); // 0.55 - 0.06 = 0.49 <= 0.56
   });
 });
 

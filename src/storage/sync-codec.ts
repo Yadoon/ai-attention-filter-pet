@@ -10,6 +10,8 @@ export interface SyncedVectorItem {
   iid: string;
   /** Truncated embedding text (title | tags) for local re-embedding on another device. */
   t: string;
+  /** Optional coarse content zone/category. */
+  z?: string;
   w: number;
   /** Optional CURATOR hitCount (positive reinforcement). */
   h?: number;

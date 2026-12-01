@@ -22,6 +22,8 @@ export interface FloatingPetOptions {
   onAddRule: (kind: 'keyword' | 'author_block', value: string) => Promise<void>;
   onRemoveRule: (id: number) => Promise<void>;
   onRemoveVector: (id: string) => Promise<void>;
+  onPurgeRetiredVectors: () => Promise<void>;
+  onRestoreVector: (id: string) => Promise<void>;
   onCaptureBgm: (
     severity: 'block' | 'penalty',
     onProgress: (pct: number) => void,
@@ -720,6 +722,9 @@ export class FloatingPetController {
   private statEatenEl: HTMLDivElement | null = null;
   private statNegEl: HTMLDivElement | null = null;
   private statPosEl: HTMLDivElement | null = null;
+  private memHealthSummaryEl: HTMLDivElement | null = null;
+  private memEvictedListEl: HTMLDivElement | null = null;
+  private memPurgeBtn: HTMLButtonElement | null = null;
   private cloudEl: HTMLDivElement | null = null;
   private recentEl: HTMLDivElement | null = null;
   private thresholdInput: HTMLInputElement | null = null;
@@ -801,6 +806,15 @@ export class FloatingPetController {
             <div class="stat-num emerald" data-role="pos">0</div>
             <div class="stat-label">白库纠偏</div>
           </div>
+        </div>
+
+        <div class="slider-box" style="padding:8px 10px">
+          <div class="section-title" style="margin-bottom:4px">
+            <span>记忆体检（v4 净价值治理）</span>
+            <button type="button" data-role="mem-purge-btn" style="display:none;border:none;background:rgba(244,63,94,0.16);color:#fda4af;border-radius:6px;padding:2px 7px;font-size:10px;cursor:pointer">清理已退役</button>
+          </div>
+          <div class="empty-hint" data-role="mem-health-summary" style="color:#cbd5e1;line-height:1.5">长期慢记忆 0 · 短期快记忆 0 · 软遗忘 0 · 已退役 0</div>
+          <div class="cloud" data-role="mem-evicted-list" style="margin-top:4px;display:none"></div>
         </div>
 
         <div>
@@ -961,6 +975,9 @@ export class FloatingPetController {
     this.statEatenEl = shadow.querySelector('[data-role="eaten"]');
     this.statNegEl = shadow.querySelector('[data-role="neg"]');
     this.statPosEl = shadow.querySelector('[data-role="pos"]');
+    this.memHealthSummaryEl = shadow.querySelector('[data-role="mem-health-summary"]');
+    this.memEvictedListEl = shadow.querySelector('[data-role="mem-evicted-list"]');
+    this.memPurgeBtn = shadow.querySelector('[data-role="mem-purge-btn"]');
     this.cloudEl = shadow.querySelector('[data-role="cloud"]');
     this.recentEl = shadow.querySelector('[data-role="recent"]');
     this.thresholdInput = shadow.querySelector('[data-role="threshold"]');
@@ -1017,6 +1034,17 @@ export class FloatingPetController {
       const id = delBtn?.dataset.delVec;
       if (!id) return;
       void this.options.onRemoveVector(id);
+    });
+
+    this.memPurgeBtn?.addEventListener('click', () => {
+      void this.options.onPurgeRetiredVectors();
+    });
+
+    this.memEvictedListEl?.addEventListener('click', (event) => {
+      const restoreBtn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-restore-vec]');
+      const id = restoreBtn?.dataset.restoreVec;
+      if (!id) return;
+      void this.options.onRestoreVector(id);
     });
 
     this.bgmListEl?.addEventListener('click', (event) => {
@@ -1392,6 +1420,35 @@ export class FloatingPetController {
     if (this.statEatenEl) this.statEatenEl.textContent = String(status.todayEaten);
     if (this.statNegEl) this.statNegEl.textContent = String(status.negativeCount ?? 0);
     if (this.statPosEl) this.statPosEl.textContent = String(status.positiveCount ?? 0);
+
+    if (status.memoryHealth && this.memHealthSummaryEl) {
+      const mh = status.memoryHealth;
+      this.memHealthSummaryEl.textContent = `长期慢记忆 ${mh.slowCount} · 短期快记忆 ${mh.fastCount} · 软遗忘 ${mh.softForgotCount} · 已退役 ${mh.evictedCount}`;
+      if (this.memPurgeBtn) {
+        this.memPurgeBtn.style.display = mh.evictedCount + mh.softForgotCount > 0 ? '' : 'none';
+      }
+      if (this.memEvictedListEl) {
+        this.memEvictedListEl.replaceChildren();
+        if (mh.evictedItems.length > 0) {
+          this.memEvictedListEl.style.display = '';
+          for (const item of mh.evictedItems) {
+            const chip = document.createElement('span');
+            chip.className = 'rule-chip';
+            const txt = document.createElement('span');
+            txt.textContent = `已退役: ${item.title}`;
+            const restore = document.createElement('button');
+            restore.type = 'button';
+            restore.dataset.restoreVec = item.id;
+            restore.title = `引发误杀 ${item.spitCount} 次被自动退役，点击恢复权重`;
+            restore.textContent = '↺';
+            chip.append(txt, restore);
+            this.memEvictedListEl.appendChild(chip);
+          }
+        } else {
+          this.memEvictedListEl.style.display = 'none';
+        }
+      }
+    }
 
     this.setDegraded(!status.modelReady, status.backend, status.modelLoading, status.modelError);
 

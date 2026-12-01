@@ -7,12 +7,15 @@
  * are completely untouched.
  */
 
+import { resolveBilibiliZone } from '@/engine/bilibili-zones';
 import type { NormalizedItem } from '@/types/item';
 
 interface RcmdItem {
   goto?: string;
   bvid?: string;
   title?: string;
+  tid?: number;
+  tname?: string;
   pic?: string;
   duration?: number;
   uri?: string;
@@ -37,6 +40,7 @@ function toNormalizedItem(raw: RcmdItem): NormalizedItem | null {
     author_id: raw.owner?.mid ? String(raw.owner.mid) : '',
     author_name: raw.owner?.name ?? '',
     title: raw.title,
+    zone: resolveBilibiliZone(raw.tid, raw.tname),
     tags: [],
     cover_url: raw.pic,
     duration_sec: typeof raw.duration === 'number' ? raw.duration : undefined,

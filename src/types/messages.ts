@@ -29,6 +29,8 @@ export type ExtensionMessage =
   | { type: 'ADD_RULE'; kind: 'keyword' | 'author_block'; value: string }
   | { type: 'REMOVE_RULE'; id: number }
   | { type: 'REMOVE_VECTOR'; id: string }
+  | { type: 'PURGE_RETIRED_VECTORS' }
+  | { type: 'RESTORE_VECTOR_WEIGHT'; id: string }
   | { type: 'EXPORT_DATA' }
   | { type: 'IMPORT_DATA'; data: PetDataBackup; mode?: 'merge' | 'replace' }
   | { type: 'GET_SYNC_SNAPSHOT' }
@@ -64,6 +66,20 @@ export interface AnchorSummary {
   title: string;
 }
 
+export interface EvictedAnchorSummary {
+  id: string;
+  title: string;
+  spitCount: number;
+}
+
+export interface MemoryHealthSummary {
+  slowCount: number;
+  fastCount: number;
+  softForgotCount: number;
+  evictedCount: number;
+  evictedItems: EvictedAnchorSummary[];
+}
+
 export interface KeywordCount {
   word: string;
   count: number;
@@ -92,6 +108,7 @@ export interface PetStatus {
   rules: RuleSummary[];
   positiveAnchors: AnchorSummary[];
   bgmFingerprints: BgmFingerprintSummary[];
+  memoryHealth?: MemoryHealthSummary;
   config: FilterConfig;
 }
 

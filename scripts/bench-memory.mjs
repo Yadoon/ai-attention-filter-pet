@@ -262,8 +262,9 @@ function evalMemoryPolicies(byTopic, topics, thMax, thHybrid) {
     { name: 'v0: Current Flat Max (th=0.78)', th: 0.78, method: 'max', curator: false, decayDays: 0 },
     { name: `v1: Flat Max Tuned (th=${thMax.toFixed(2)})`, th: thMax, method: 'max', curator: false, decayDays: 0 },
     { name: `v2: CURATOR Only (Max, th=${thMax.toFixed(2)})`, th: thMax, method: 'max', curator: true, decayDays: 0 },
-    { name: `v3: CURATOR + Top3 Hybrid (th=${thHybrid.toFixed(2)})`, th: thHybrid, method: 'hybrid', curator: true, decayDays: 0 },
-    { name: `v4: CURATOR + Top3 + SoftForget`, th: thHybrid, method: 'hybrid', curator: true, decayDays: 45 },
+    { name: `v3: CURATOR + Top3 Hybrid (th=${thHybrid.toFixed(2)})`, th: thHybrid, method: 'hybrid', curator: true, decayDays: 0, zoneGuard: false },
+    { name: `v4: CURATOR + Top3 + SoftForget`, th: thHybrid, method: 'hybrid', curator: true, decayDays: 45, zoneGuard: false },
+    { name: `v5: v4 + ZoneGuard (+0.03/-0.06)`, th: thHybrid, method: 'hybrid', curator: true, decayDays: 45, zoneGuard: true },
   ];
 
   console.log('\n=== Experiment 2: 60-Day Preference Drift (FAMA) + Poison Anchor Recovery (Pure Titles) ===');
@@ -296,6 +297,7 @@ function evalMemoryPolicies(byTopic, topics, thMax, thHybrid) {
       const anchors = [
         ...poolA.slice(0, 12).map((it) => ({
           vec: it.vec,
+          zone: it.zone,
           polarity: 'negative',
           weight: 1.0,
           hitCount: 0,
@@ -304,6 +306,7 @@ function evalMemoryPolicies(byTopic, topics, thMax, thHybrid) {
         })),
         ...poolLiked.slice(0, 2).map((it) => ({
           vec: it.vec,
+          zone: it.zone,
           polarity: 'negative',
           weight: 1.0,
           hitCount: 0,
@@ -319,6 +322,7 @@ function evalMemoryPolicies(byTopic, topics, thMax, thHybrid) {
           for (const it of poolB.slice(0, 12)) {
             anchors.push({
               vec: it.vec,
+              zone: it.zone,
               polarity: 'negative',
               weight: 1.0,
               hitCount: 0,
@@ -348,7 +352,10 @@ function evalMemoryPolicies(byTopic, topics, thMax, thHybrid) {
               if (pol.decayDays > 0 && a.hitCount < 2 && (now - a.lastHitAt) / DAY_MS > pol.decayDays) {
                 continue;
               }
-              const s = dot(item.vec, a.vec) * a.weight;
+              const rawSim = dot(item.vec, a.vec);
+              const zoneAdj =
+                pol.zoneGuard && item.zone && a.zone ? (item.zone === a.zone ? 0.03 : -0.06) : 0;
+              const s = (rawSim + zoneAdj) * a.weight;
               activeNeg.push({ s, a });
             } else {
               const s = dot(item.vec, a.vec);

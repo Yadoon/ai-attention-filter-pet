@@ -25,6 +25,8 @@ export interface NormalizedItem {
   author_id: string;
   author_name: string;
   title: string;
+  /** Coarse content zone/category (e.g. 游戏 / 科技 / 美食 / 生活) for cross-domain guard. */
+  zone?: string;
   snippet?: string;
   tags: string[];
   cover_url?: string;
