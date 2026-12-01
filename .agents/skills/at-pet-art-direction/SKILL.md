@@ -11,10 +11,14 @@ description: >-
 > **Mission**: 保留人最宝贵的时间，去感受世界。  
 > **Single Source of Truth**: Always read `docs/art/ART_BIBLE.md` before designing characters, generating images, or styling UI components.
 
-## 1. Mandatory Pre-Flight Rules
+## 1. Core Creative Philosophy & Mandatory Pre-Flight Rules
 
 1. **Always Read `docs/art/ART_BIBLE.md` First** before proposing visual changes, writing CSS/SVG, or invoking `image-generator`.
-2. **Organ-Replacement Over Pasting (Anti-Parasitic Rule)**:
+2. **Primary Aesthetic School — Ecological Synesthesia（生态通感派：宝可梦 / 洛克王国 / 吉卜力脉络）**:
+   - **Ground in Reality**: Draw from real-world flora/fauna biology & instincts (e.g., owl silent feathers & 180° head-turn, capybara calm temperament, Malayan tapir coat band) fused with real human everyday/desk life (hourglass, bookmark, fountain pen, sticky notes).
+   - **Apply Synesthesia & Synecdoche（通感与借代）**: Translate invisible digital sensations (saved time, acoustic noise, focus, memory) into tangible biological anatomy, micro-behaviors, and an iconic shorthand motif (just like yellow lightning → Pikachu, red flame → Charizard).
+   - **Extensible Schools**: Default to `School 01: Ecological Synesthesia` for core IP; other creative schools may be added later by explicitly tagging `School` in a character's `spec.md`.
+3. **Organ-Replacement Over Pasting (Anti-Parasitic Rule)**:
    - Strictly **≤ 2 core visual elements** per creature (1 biological species + 1 organically integrated trait/object).
    - **NEVER** stick standalone flowers, clocks, glasses, or props onto a mammal's smooth back or face (triggers parasitic uncanny valley).
    - Fuse traits into **anatomical structures**: ear tufts, facial disc patterns, neck ruff fur, wing feather edges, tail shape, or an external cradle/perch companion.
