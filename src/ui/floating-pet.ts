@@ -280,27 +280,33 @@ const STYLES = `
 
   .skin-picker {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 7px;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    max-height: 218px;
+    overflow-y: auto;
+    padding-right: 2px;
   }
 
   .skin-btn {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 7px;
-    padding: 6px 9px;
+    justify-content: center;
+    gap: 4px;
+    padding: 7px 4px;
     border-radius: 10px;
     border: 1px solid var(--at-border, #E5D9C3);
     background: var(--at-surface, #FFFDF9);
     color: var(--at-text, #3A2B20);
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 600;
     cursor: pointer;
-    transition: border-color 140ms ease, background 140ms ease;
+    transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
   }
 
   .skin-btn:hover {
     border-color: var(--at-accent, #B07243);
+    transform: translateY(-1px);
   }
 
   .skin-btn.active {
@@ -310,8 +316,8 @@ const STYLES = `
   }
 
   .skin-thumb {
-    width: 24px;
-    height: 24px;
+    width: 34px;
+    height: 34px;
     flex-shrink: 0;
   }
 

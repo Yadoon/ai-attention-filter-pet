@@ -1,6 +1,25 @@
 export type PetMood = 'idle' | 'eating' | 'spitting' | 'listening' | 'disgusted';
 
-export type PetSkinId = 'pikachu' | 'owl-warm' | 'owl-frost' | 'classic';
+export type PetSkinId =
+  | 'owl-warm'
+  | 'owl-stardust'
+  | 'owl-dream'
+  | 'owl-moss'
+  | 'owl-frost'
+  | 'owl-thunder'
+  | 'owl-ink'
+  | 'owl-hourglass'
+  | 'owl-bookmark'
+  | 'owl-cotton'
+  | 'baku-lotus'
+  | 'baku-ink'
+  | 'baku-boat'
+  | 'bara-leaf'
+  | 'hedgehog-note'
+  | 'fox-ink'
+  | 'cloud-hourglass'
+  | 'pikachu'
+  | 'classic';
 
 export type PetLayoutMode = 'mascot' | 'orb';
 
@@ -60,23 +79,26 @@ export interface PetSkin {
   renderVisual: (mood: PetMood, className?: string) => string;
 }
 
-export const DEFAULT_PET_SKIN_ID: PetSkinId = 'pikachu';
+export const DEFAULT_PET_SKIN_ID: PetSkinId = 'owl-warm';
 
 let currentActiveSkinId: PetSkinId = DEFAULT_PET_SKIN_ID;
 
-export function setActivePetSkinId(id?: string): PetSkin {
-  const skin = getPetSkin(id);
-  currentActiveSkinId = skin.id;
-  return skin;
+export function setActivePetSkinId(skinId?: string): PetSkin {
+  const resolved = getPetSkin(skinId);
+  currentActiveSkinId = resolved.id;
+  return resolved;
 }
 
 export function getActivePetSkin(): PetSkin {
   return getPetSkin(currentActiveSkinId);
 }
 
-/** Apply all `--at-*` CSS variables from a PetThemePack onto a ShadowRoot host/container. */
+/**
+ * Apply the active PetThemePack's CSS custom properties onto a ShadowRoot host/container or element.
+ */
 export function applySkinUiTokens(target: HTMLElement, skin: PetSkin): void {
   const t = skin.uiTokens;
+  target.dataset.atMode = t.mode;
   target.style.setProperty('--at-bg', t.bg);
   target.style.setProperty('--at-surface', t.surface);
   target.style.setProperty('--at-surface-subtle', t.surfaceSubtle);
@@ -104,8 +126,13 @@ function getAssetUrl(path: string): string {
   return path;
 }
 
-function renderPikachuVisual(mood: PetMood, className = 'pet-face'): string {
-  const src = getAssetUrl('/pets/pikachu.png');
+function renderSpriteVisual(
+  assetPath: string,
+  alt: string,
+  mood: PetMood,
+  className = 'pet-face',
+): string {
+  const src = getAssetUrl(assetPath);
   let overlay = '';
 
   if (mood === 'eating') {
@@ -147,148 +174,66 @@ function renderPikachuVisual(mood: PetMood, className = 'pet-face'): string {
   }
 
   return `<span class="pet-visual ${className}">
-    <img class="pet-sprite" src="${src}" alt="皮卡丘" draggable="false" />
+    <img class="pet-sprite" src="${src}" alt="${alt}" draggable="false" />
     ${overlay}
   </span>`;
 }
 
-function renderOwlVisual(
-  palette: { body: string; belly: string; outline: string; blush: string; eye: string },
-  mood: PetMood,
-  className = 'pet-face',
-): string {
-  const headTransform =
-    mood === 'eating'
-      ? 'rotate(-14 50 42)'
-      : mood === 'listening'
-        ? 'rotate(12 50 42)'
-        : mood === 'disgusted'
-          ? 'rotate(-8 50 42)'
-          : '';
-  let eyes = `
-    <circle cx="37" cy="43" r="8.5" fill="${palette.eye}"/>
-    <circle cx="63" cy="43" r="8.5" fill="${palette.eye}"/>
-    <circle cx="34.5" cy="40" r="2.7" fill="#fff"/>
-    <circle cx="60.5" cy="40" r="2.7" fill="#fff"/>
-    <circle cx="39" cy="45.5" r="1.2" fill="#fff" opacity="0.8"/>
-    <circle cx="65" cy="45.5" r="1.2" fill="#fff" opacity="0.8"/>`;
-
-  if (mood === 'eating') {
-    eyes = `
-      <path d="M30 44 Q37 37 44 44" stroke="${palette.outline}" stroke-width="3" stroke-linecap="round" fill="none"/>
-      <path d="M56 44 Q63 37 70 44" stroke="${palette.outline}" stroke-width="3" stroke-linecap="round" fill="none"/>`;
-  } else if (mood === 'disgusted') {
-    eyes = `
-      <path d="M31 40 L43 44 L31 47" stroke="${palette.outline}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-      <path d="M69 40 L57 44 L69 47" stroke="${palette.outline}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
-  } else if (mood === 'spitting') {
-    eyes = `
-      <circle cx="37" cy="43" r="7" fill="${palette.eye}"/>
-      <circle cx="63" cy="43" r="7" fill="${palette.eye}"/>
-      <circle cx="35" cy="41" r="2.2" fill="#fff"/>
-      <circle cx="61" cy="41" r="2.2" fill="#fff"/>`;
-  }
-
-  return `<span class="pet-visual ${className}">
-    <svg class="pet-svg" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <!-- Small grounded body -->
-      <ellipse cx="50" cy="76" rx="20" ry="15" fill="${palette.body}" stroke="${palette.outline}" stroke-width="2.6"/>
-      <ellipse cx="50" cy="78" rx="13" ry="11" fill="${palette.belly}"/>
-      <path d="M29 72 Q22 77 27 83" stroke="${palette.outline}" stroke-width="2.4" stroke-linecap="round" fill="${palette.body}"/>
-      <path d="M71 72 Q78 77 73 83" stroke="${palette.outline}" stroke-width="2.4" stroke-linecap="round" fill="${palette.body}"/>
-      <ellipse cx="42" cy="90" rx="5" ry="2.6" fill="${palette.outline}"/>
-      <ellipse cx="58" cy="90" rx="5" ry="2.6" fill="${palette.outline}"/>
-      <!-- Iconic 65% round owl head (independent head-tilt layer) -->
-      <g transform="${headTransform}">
-        <circle cx="50" cy="42" r="29" fill="${palette.body}" stroke="${palette.outline}" stroke-width="2.6"/>
-        <path d="M25 42 C25 27 38 25 50 32 C62 25 75 27 75 42 C75 56 64 66 50 66 C36 66 25 56 25 42 Z" fill="${palette.belly}"/>
-        <ellipse cx="29" cy="51" rx="4.5" ry="2.4" fill="${palette.blush}" opacity="0.7"/>
-        <ellipse cx="71" cy="51" rx="4.5" ry="2.4" fill="${palette.blush}" opacity="0.7"/>
-        ${eyes}
-        <path d="M47 47 L53 47 L50 53 Z" fill="#C48B52" stroke="${palette.outline}" stroke-width="1.6" stroke-linejoin="round"/>
-      </g>
-    </svg>
-  </span>`;
-}
-
 function renderClassicVisual(mood: PetMood, className = 'pet-face'): string {
-  if (mood === 'eating') {
-    return `<span class="pet-visual ${className}">
-      <svg class="pet-svg" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M11 16 L16 19 L11 22" stroke="#D6A667" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M29 16 L24 19 L29 22" stroke="#D6A667" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-        <ellipse cx="20" cy="27" rx="6.5" ry="5.5" fill="#DF6E6E"/>
-        <path d="M15 26 Q20 29 25 26" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
-      </svg>
-    </span>`;
-  }
-  if (mood === 'spitting' || mood === 'disgusted') {
-    const color = mood === 'disgusted' ? '#c084fc' : '#fcd34d';
-    return `<span class="pet-visual ${className}">
-      <svg class="pet-svg" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M11 14 L16 17 L11 20" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M29 14 L24 17 L29 20" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M13 27 Q16.5 23 20 27 Q23.5 31 27 27" stroke="${color}" stroke-width="2.4" stroke-linecap="round"/>
-      </svg>
-    </span>`;
-  }
+  const eyeStyle =
+    mood === 'eating'
+      ? `<path d="M28 45 L39 40 L28 35" stroke="#E2E8F0" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+         <path d="M72 45 L61 40 L72 35" stroke="#E2E8F0" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`
+      : mood === 'spitting'
+        ? `<circle cx="34" cy="40" r="5" fill="#E2E8F0"/>
+           <circle cx="66" cy="40" r="5" fill="#E2E8F0"/>`
+        : mood === 'listening'
+          ? `<circle cx="34" cy="40" r="6" fill="#C4B5FD"/>
+             <circle cx="66" cy="40" r="6" fill="#C4B5FD"/>`
+          : mood === 'disgusted'
+            ? `<path d="M27 36 L41 44 M41 36 L27 44" stroke="#FB7185" stroke-width="3.4" stroke-linecap="round"/>
+               <path d="M59 36 L73 44 M73 36 L59 44" stroke="#FB7185" stroke-width="3.4" stroke-linecap="round"/>`
+            : `<circle cx="34" cy="41" r="5.5" fill="#E2E8F0"/>
+               <circle cx="66" cy="41" r="5.5" fill="#E2E8F0"/>`;
+
+  const mouth =
+    mood === 'eating'
+      ? `<ellipse cx="50" cy="63" rx="11" ry="12" fill="#D6A667"/>`
+      : mood === 'spitting'
+        ? `<path d="M39 66 Q50 56 61 66" stroke="#FCA5A5" stroke-width="3.8" stroke-linecap="round" fill="none"/>`
+        : mood === 'listening'
+          ? `<circle cx="50" cy="62" r="5" fill="#A78BFA"/>`
+          : mood === 'disgusted'
+            ? `<path d="M36 64 Q43 58 50 64 Q57 70 64 64" stroke="#FB7185" stroke-width="3.4" stroke-linecap="round" fill="none"/>`
+            : `<path d="M40 60 Q50 69 60 60" stroke="#D6A667" stroke-width="3.6" stroke-linecap="round" fill="none"/>`;
+
   return `<span class="pet-visual ${className}">
-    <svg class="pet-svg" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="14" cy="17" r="3" fill="#D6A667"/>
-      <circle cx="26" cy="17" r="3" fill="#D6A667"/>
-      <circle cx="15" cy="16" r="1" fill="#fff"/>
-      <circle cx="27" cy="16" r="1" fill="#fff"/>
-      <path d="M15 25 Q20 29 25 25" stroke="#D6A667" stroke-width="2.4" stroke-linecap="round"/>
+    <svg class="pet-svg" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="44" fill="#25222D" stroke="#D6A667" stroke-width="3"/>
+      ${eyeStyle}
+      <circle cx="24" cy="53" r="4.5" fill="#D6A667" opacity="0.28"/>
+      <circle cx="76" cy="53" r="4.5" fill="#D6A667" opacity="0.28"/>
+      ${mouth}
     </svg>
   </span>`;
 }
 
-export const PET_SKINS: readonly PetSkin[] = [
-  {
-    id: 'pikachu',
-    name: '皮卡丘',
-    school: 'classic-companion',
-    layout: 'mascot',
-    badgeIcon: '⚡',
-    eatPrefix: '偷偷藏好',
-    synecdocheSvg:
-      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 20.5L7.5 17L6 15.5L11 11.5L9 9.5L19 3.5L21 9.5L14 12.5L15.5 14L10 17.5L11 19L5.5 21.5Z"/></svg>',
-    copy: {
-      eatPrefix: '偷偷藏好',
-      maskHeadline: '皮卡丘偷偷藏进了小窝',
-      adHeadline: '皮卡丘顺手藏进了小窝',
-      receiptTitle: 'NO.025 皮卡丘 · 小窝藏品条',
-    },
-    uiTokens: {
-      mode: 'light',
-      bg: '#FCFBF6',
-      surface: '#FFFFFF',
-      surfaceSubtle: '#F7F3E3',
-      border: '#EBE3C8',
-      text: '#2B2823',
-      muted: '#7B756A',
-      accent: '#D49617',
-      accentSoft: 'rgba(244, 200, 66, 0.22)',
-      positive: '#3E9272',
-      positiveSoft: 'rgba(62, 146, 114, 0.13)',
-      danger: '#E05244',
-      dangerSoft: 'rgba(224, 82, 68, 0.12)',
-      maskBg: 'rgba(252, 251, 246, 0.93)',
-      shadow: '0 16px 38px rgba(43, 40, 35, 0.14)',
-    },
-    theme: {
-      orbBackground: 'transparent',
-      orbBorder: 'transparent',
-      orbHoverBorder: 'transparent',
-      orbEatBorder: 'transparent',
-      orbShadow: 'none',
-      counterBg: '#E05244',
-      counterColor: '#FFFFFF',
-      bubbleBg: 'rgba(247, 217, 105, 0.96)',
-      bubbleColor: '#2B2823',
-    },
-    renderVisual: renderPikachuVisual,
-  },
+function makeMascotTheme(counterBg: string, bubbleBg: string, bubbleColor: string): PetSkinTheme {
+  return {
+    orbBackground: 'transparent',
+    orbBorder: 'transparent',
+    orbHoverBorder: 'transparent',
+    orbEatBorder: 'transparent',
+    orbShadow: 'none',
+    counterBg,
+    counterColor: '#FFFFFF',
+    bubbleBg,
+    bubbleColor,
+  };
+}
+
+export const PET_SKINS: PetSkin[] = [
+  // ─── 1. Owl Evolution Line (1 → 6) ───────────────────────────────────────────
   {
     id: 'owl-warm',
     name: '绒团鸮',
@@ -321,23 +266,113 @@ export const PET_SKINS: readonly PetSkin[] = [
       maskBg: 'rgba(250, 245, 235, 0.93)',
       shadow: '0 16px 38px rgba(58, 43, 32, 0.16)',
     },
-    theme: {
-      orbBackground: 'transparent',
-      orbBorder: 'transparent',
-      orbHoverBorder: 'transparent',
-      orbEatBorder: 'transparent',
-      orbShadow: 'none',
-      counterBg: '#B07243',
-      counterColor: '#FFFDF9',
-      bubbleBg: '#FAF5EB',
-      bubbleColor: '#3A2B20',
+    theme: makeMascotTheme('#B07243', '#FAF5EB', '#3A2B20'),
+    renderVisual: (mood, cls) => renderSpriteVisual('/pets/owl-warm.png', '绒团鸮', mood, cls),
+  },
+  {
+    id: 'owl-stardust',
+    name: '星砂鸮',
+    school: 'ecological-synesthesia',
+    layout: 'mascot',
+    badgeIcon: '✨',
+    eatPrefix: '收进星窝',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10M7 20h10M8 4c0 4 4 6 4 8s-4 4-4 8M16 4c0 4-4 6-4 8s4 4 4 8"/></svg>',
+    copy: {
+      eatPrefix: '收进星窝',
+      maskHeadline: '星砂鸮偷偷藏进了小窝',
+      adHeadline: '星砂鸮顺手藏进了小窝',
+      receiptTitle: '星砂鸮 · 小窝藏品条',
     },
-    renderVisual: (mood, cls) =>
-      renderOwlVisual(
-        { body: '#D9A77A', belly: '#FAF1E4', outline: '#5A3E2B', blush: '#E59888', eye: '#2C1D15' },
-        mood,
-        cls,
-      ),
+    uiTokens: {
+      mode: 'dark',
+      bg: '#1C1A22',
+      surface: '#25222D',
+      surfaceSubtle: '#2F2B38',
+      border: '#413B4F',
+      text: '#EFEAF6',
+      muted: '#9F96B0',
+      accent: '#D6A667',
+      accentSoft: 'rgba(214, 166, 103, 0.17)',
+      positive: '#5BB092',
+      positiveSoft: 'rgba(91, 176, 146, 0.15)',
+      danger: '#DF6E6E',
+      dangerSoft: 'rgba(223, 110, 110, 0.15)',
+      maskBg: 'rgba(28, 26, 34, 0.92)',
+      shadow: '0 18px 42px rgba(0, 0, 0, 0.45)',
+    },
+    theme: makeMascotTheme('#D6A667', '#25222D', '#EFEAF6'),
+    renderVisual: (mood, cls) => renderSpriteVisual('/pets/owl-stardust.png', '星砂鸮', mood, cls),
+  },
+  {
+    id: 'owl-dream',
+    name: '梦绒鸮',
+    school: 'ecological-synesthesia',
+    layout: 'mascot',
+    badgeIcon: '🌙',
+    eatPrefix: '轻藏梦窝',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a7 7 0 1 0 10.5 10.5z"/><circle cx="15.5" cy="7.5" r="1"/></svg>',
+    copy: {
+      eatPrefix: '轻藏梦窝',
+      maskHeadline: '梦绒鸮悄悄藏进了小窝',
+      adHeadline: '梦绒鸮顺手藏进了小窝',
+      receiptTitle: '梦绒鸮 · 小窝藏品条',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#F7F3FA',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#EEE6F5',
+      border: '#DDD0EA',
+      text: '#342842',
+      muted: '#7B6B8F',
+      accent: '#8B65B0',
+      accentSoft: 'rgba(139, 101, 176, 0.14)',
+      positive: '#3F8E7B',
+      positiveSoft: 'rgba(63, 142, 123, 0.12)',
+      danger: '#C95B72',
+      dangerSoft: 'rgba(201, 91, 114, 0.12)',
+      maskBg: 'rgba(247, 243, 250, 0.93)',
+      shadow: '0 16px 38px rgba(52, 40, 66, 0.14)',
+    },
+    theme: makeMascotTheme('#8B65B0', '#F7F3FA', '#342842'),
+    renderVisual: (mood, cls) => renderSpriteVisual('/pets/owl-dream.png', '梦绒鸮', mood, cls),
+  },
+  {
+    id: 'owl-moss',
+    name: '苔芽鸮',
+    school: 'ecological-synesthesia',
+    layout: 'mascot',
+    badgeIcon: '🌿',
+    eatPrefix: '藏进苔窝',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V11"/><path d="M12 13C12 8 16 5 20 5c0 4-3 8-8 8z"/><path d="M12 15C12 10 8 7 4 7c0 4 3 8 8 8z"/></svg>',
+    copy: {
+      eatPrefix: '藏进苔窝',
+      maskHeadline: '苔芽鸮偷偷藏进了小窝',
+      adHeadline: '苔芽鸮顺手藏进了小窝',
+      receiptTitle: '苔芽鸮 · 小窝藏品条',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#F4F7F0',
+      surface: '#FCFDF9',
+      surfaceSubtle: '#E8EFE0',
+      border: '#D2DEC4',
+      text: '#293524',
+      muted: '#697A60',
+      accent: '#5E8547',
+      accentSoft: 'rgba(94, 133, 71, 0.14)',
+      positive: '#3B8A68',
+      positiveSoft: 'rgba(59, 138, 104, 0.12)',
+      danger: '#C25B4B',
+      dangerSoft: 'rgba(194, 91, 75, 0.12)',
+      maskBg: 'rgba(244, 247, 240, 0.93)',
+      shadow: '0 16px 38px rgba(41, 53, 36, 0.14)',
+    },
+    theme: makeMascotTheme('#5E8547', '#F4F7F0', '#293524'),
+    renderVisual: (mood, cls) => renderSpriteVisual('/pets/owl-moss.png', '苔芽鸮', mood, cls),
   },
   {
     id: 'owl-frost',
@@ -371,27 +406,476 @@ export const PET_SKINS: readonly PetSkin[] = [
       maskBg: 'rgba(242, 247, 250, 0.93)',
       shadow: '0 16px 38px rgba(34, 51, 66, 0.14)',
     },
-    theme: {
-      orbBackground: 'transparent',
-      orbBorder: 'transparent',
-      orbHoverBorder: 'transparent',
-      orbEatBorder: 'transparent',
-      orbShadow: 'none',
-      counterBg: '#4B82A8',
-      counterColor: '#FFFFFF',
-      bubbleBg: '#F2F7FA',
-      bubbleColor: '#223342',
+    theme: makeMascotTheme('#4B82A8', '#F2F7FA', '#223342'),
+    renderVisual: (mood, cls) => renderSpriteVisual('/pets/owl-frost.png', '霜眠鸮', mood, cls),
+  },
+  {
+    id: 'owl-thunder',
+    name: '雷鸣鸮',
+    school: 'ecological-synesthesia',
+    layout: 'mascot',
+    badgeIcon: '⚡',
+    eatPrefix: '闪藏进窝',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10l2-5 3 3M18 10l-2-5-3 3"/><circle cx="9" cy="14" r="2"/><circle cx="15" cy="14" r="2"/></svg>',
+    copy: {
+      eatPrefix: '闪藏进窝',
+      maskHeadline: '雷鸣鸮嗖地藏进了小窝',
+      adHeadline: '雷鸣鸮顺手藏进了小窝',
+      receiptTitle: '雷鸣鸮 · 小窝藏品条',
     },
+    uiTokens: {
+      mode: 'dark',
+      bg: '#1E1B17',
+      surface: '#28231D',
+      surfaceSubtle: '#322C24',
+      border: '#42392E',
+      text: '#F4ECE1',
+      muted: '#A69886',
+      accent: '#E0A33A',
+      accentSoft: 'rgba(224, 163, 58, 0.17)',
+      positive: '#56B08E',
+      positiveSoft: 'rgba(86, 176, 142, 0.15)',
+      danger: '#E06B60',
+      dangerSoft: 'rgba(224, 107, 96, 0.16)',
+      maskBg: 'rgba(30, 27, 23, 0.92)',
+      shadow: '0 18px 42px rgba(0, 0, 0, 0.45)',
+    },
+    theme: makeMascotTheme('#E0A33A', '#28231D', '#F4ECE1'),
+    renderVisual: (mood, cls) => renderSpriteVisual('/pets/owl-thunder.png', '雷鸣鸮', mood, cls),
+  },
+  {
+    id: 'owl-ink',
+    name: '墨镜鸮',
+    school: 'ecological-synesthesia',
+    layout: 'mascot',
+    badgeIcon: '👓',
+    eatPrefix: '归档小窝',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="12" r="4"/><circle cx="16.5" cy="12" r="4"/><path d="M11.5 12h1"/></svg>',
+    copy: {
+      eatPrefix: '归档小窝',
+      maskHeadline: '墨镜鸮帮你收进了小窝',
+      adHeadline: '墨镜鸮顺手藏进了小窝',
+      receiptTitle: '墨镜鸮 · 小窝藏品条',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#F6F2EA',
+      surface: '#FFFDF8',
+      surfaceSubtle: '#ECE5D8',
+      border: '#D9CEBC',
+      text: '#2B221B',
+      muted: '#78685A',
+      accent: '#5C4A3C',
+      accentSoft: 'rgba(92, 74, 60, 0.13)',
+      positive: '#3C8568',
+      positiveSoft: 'rgba(60, 133, 104, 0.12)',
+      danger: '#B84B42',
+      dangerSoft: 'rgba(184, 75, 66, 0.12)',
+      maskBg: 'rgba(246, 242, 234, 0.93)',
+      shadow: '0 16px 38px rgba(43, 34, 27, 0.16)',
+    },
+    theme: makeMascotTheme('#5C4A3C', '#F6F2EA', '#2B221B'),
+    renderVisual: (mood, cls) => renderSpriteVisual('/pets/owl-ink.png', '墨镜鸮', mood, cls),
+  },
+  {
+    id: 'owl-hourglass',
+    name: '沙漏小鸮',
+    school: 'ecological-synesthesia',
+    layout: 'mascot',
+    badgeIcon: '⏳',
+    eatPrefix: '倒转藏窝',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12M6 21h12M7 3v3a5 5 0 0 0 5 5 5 5 0 0 0 5-5V3M7 21v-3a5 5 0 0 1 5-5 5 5 0 0 1 5 5v3"/></svg>',
+    copy: {
+      eatPrefix: '倒转藏窝',
+      maskHeadline: '沙漏小鸮偷偷藏进了小窝',
+      adHeadline: '沙漏小鸮顺手藏进了小窝',
+      receiptTitle: '沙漏小鸮 · 小窝藏品条',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#FBF6ED',
+      surface: '#FFFDF9',
+      surfaceSubtle: '#F3E9D8',
+      border: '#E5D5BC',
+      text: '#3D2B1E',
+      muted: '#8C7460',
+      accent: '#C4823E',
+      accentSoft: 'rgba(196, 130, 62, 0.14)',
+      positive: '#3E8B6E',
+      positiveSoft: 'rgba(62, 139, 110, 0.12)',
+      danger: '#C65248',
+      dangerSoft: 'rgba(198, 82, 72, 0.12)',
+      maskBg: 'rgba(251, 246, 237, 0.93)',
+      shadow: '0 16px 38px rgba(61, 43, 30, 0.15)',
+    },
+    theme: makeMascotTheme('#C4823E', '#FBF6ED', '#3D2B1E'),
     renderVisual: (mood, cls) =>
-      renderOwlVisual(
-        { body: '#EBF3F8', belly: '#FFFFFF', outline: '#3B556B', blush: '#B8D4E8', eye: '#26425A' },
-        mood,
-        cls,
-      ),
+      renderSpriteVisual('/pets/owl-hourglass.png', '沙漏小鸮', mood, cls),
+  },
+  {
+    id: 'owl-bookmark',
+    name: '书签鸮',
+    school: 'ecological-synesthesia',
+    layout: 'mascot',
+    badgeIcon: '🔖',
+    eatPrefix: '夹进书窝',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v17l-5-3.5L7 21V4z"/><circle cx="12" cy="10" r="1.5"/></svg>',
+    copy: {
+      eatPrefix: '夹进书窝',
+      maskHeadline: '书签鸮轻轻夹进了小窝',
+      adHeadline: '书签鸮顺手夹进了小窝',
+      receiptTitle: '书签鸮 · 小窝藏品条',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#FCF8F0',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#F5EDE0',
+      border: '#E8D9BE',
+      text: '#382B20',
+      muted: '#8A7866',
+      accent: '#C9963B',
+      accentSoft: 'rgba(201, 150, 59, 0.15)',
+      positive: '#3E8C6E',
+      positiveSoft: 'rgba(62, 140, 110, 0.12)',
+      danger: '#C4554D',
+      dangerSoft: 'rgba(196, 85, 77, 0.12)',
+      maskBg: 'rgba(252, 248, 240, 0.93)',
+      shadow: '0 16px 38px rgba(56, 43, 32, 0.14)',
+    },
+    theme: makeMascotTheme('#C9963B', '#FCF8F0', '#382B20'),
+    renderVisual: (mood, cls) => renderSpriteVisual('/pets/owl-bookmark.png', '书签鸮', mood, cls),
+  },
+  {
+    id: 'owl-cotton',
+    name: '棉羽雪鸮',
+    school: 'ecological-synesthesia',
+    layout: 'mascot',
+    badgeIcon: '☁️',
+    eatPrefix: '轻藏云窝',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 18h11a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.6 8.5 4 4 0 0 0 6.5 18z"/></svg>',
+    copy: {
+      eatPrefix: '轻藏云窝',
+      maskHeadline: '棉羽雪鸮轻轻藏进了小窝',
+      adHeadline: '棉羽雪鸮顺手藏进了小窝',
+      receiptTitle: '棉羽雪鸮 · 小窝藏品条',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#F8F6FA',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#EFEBF4',
+      border: '#DFD8E8',
+      text: '#322B3A',
+      muted: '#7E758A',
+      accent: '#7D6FA3',
+      accentSoft: 'rgba(125, 111, 163, 0.13)',
+      positive: '#3D8C78',
+      positiveSoft: 'rgba(61, 140, 120, 0.12)',
+      danger: '#C45E6E',
+      dangerSoft: 'rgba(196, 94, 110, 0.12)',
+      maskBg: 'rgba(248, 246, 250, 0.94)',
+      shadow: '0 16px 38px rgba(50, 43, 58, 0.13)',
+    },
+    theme: makeMascotTheme('#7D6FA3', '#F8F6FA', '#322B3A'),
+    renderVisual: (mood, cls) => renderSpriteVisual('/pets/owl-cotton.png', '棉羽雪鸮', mood, cls),
+  },
+
+  // ─── 2. Lotus-Baku Series (A / B / C) ────────────────────────────────────────
+  {
+    id: 'baku-lotus',
+    name: '莲梦貘',
+    school: 'ecological-synesthesia',
+    layout: 'mascot',
+    badgeIcon: '🪷',
+    eatPrefix: '含梦藏窝',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4c2.8 3.2 4 6.5 4 9.5a4 4 0 0 1-8 0C8 10.5 9.2 7.2 12 4z"/><path d="M8 14c-2.5-.5-4.5-2-5-4.5 2.5 0 4.5 1 5.5 2.5"/><path d="M16 14c2.5-.5 4.5-2 5-4.5-2.5 0-4.5 1-5.5 2.5"/></svg>',
+    copy: {
+      eatPrefix: '含梦藏窝',
+      maskHeadline: '莲梦貘偷偷藏进了小窝',
+      adHeadline: '莲梦貘顺手藏进了小窝',
+      receiptTitle: '莲梦貘 · 小窝藏品条',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#FDF6F6',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#F8EAEB',
+      border: '#EBD4D6',
+      text: '#3B292D',
+      muted: '#8A7075',
+      accent: '#C96B7E',
+      accentSoft: 'rgba(201, 107, 126, 0.13)',
+      positive: '#3E8E72',
+      positiveSoft: 'rgba(62, 142, 114, 0.12)',
+      danger: '#C95151',
+      dangerSoft: 'rgba(201, 81, 81, 0.12)',
+      maskBg: 'rgba(253, 246, 246, 0.93)',
+      shadow: '0 16px 38px rgba(59, 41, 45, 0.14)',
+    },
+    theme: makeMascotTheme('#C96B7E', '#FDF6F6', '#3B292D'),
+    renderVisual: (mood, cls) => renderSpriteVisual('/pets/baku-lotus.png', '莲梦貘', mood, cls),
+  },
+  {
+    id: 'baku-ink',
+    name: '墨尾貘',
+    school: 'ecological-synesthesia',
+    layout: 'mascot',
+    badgeIcon: '🖋️',
+    eatPrefix: '墨藏小窝',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 4a4 4 0 0 1 0 8 4 4 0 0 0 0 8"/></svg>',
+    copy: {
+      eatPrefix: '墨藏小窝',
+      maskHeadline: '墨尾貘偷偷藏进了小窝',
+      adHeadline: '墨尾貘顺手藏进了小窝',
+      receiptTitle: '墨尾貘 · 小窝藏品条',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#F8F7F4',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#EFECE6',
+      border: '#DDD8CE',
+      text: '#282624',
+      muted: '#736E68',
+      accent: '#4E4742',
+      accentSoft: 'rgba(78, 71, 66, 0.12)',
+      positive: '#3E8A6E',
+      positiveSoft: 'rgba(62, 138, 110, 0.12)',
+      danger: '#C75864',
+      dangerSoft: 'rgba(199, 88, 100, 0.12)',
+      maskBg: 'rgba(248, 247, 244, 0.93)',
+      shadow: '0 16px 38px rgba(40, 38, 36, 0.14)',
+    },
+    theme: makeMascotTheme('#4E4742', '#F8F7F4', '#282624'),
+    renderVisual: (mood, cls) => renderSpriteVisual('/pets/baku-ink.png', '墨尾貘', mood, cls),
+  },
+  {
+    id: 'baku-boat',
+    name: '荷舟貘',
+    school: 'ecological-synesthesia',
+    layout: 'mascot',
+    badgeIcon: '🍃',
+    eatPrefix: '载回荷窝',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13c2.5 5 13 6 18-3-3 1-7.5 1.5-11 1.5-2.8 0-5 .5-7 1.5z"/><path d="M7 15.5c3 0 6-.8 9-2.5"/></svg>',
+    copy: {
+      eatPrefix: '载回荷窝',
+      maskHeadline: '荷舟貘载着藏进了小窝',
+      adHeadline: '荷舟貘顺手藏进了小窝',
+      receiptTitle: '荷舟貘 · 小窝藏品条',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#F4F8F4',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#E7F0E7',
+      border: '#CFE0CF',
+      text: '#243429',
+      muted: '#637A6A',
+      accent: '#558B67',
+      accentSoft: 'rgba(85, 139, 103, 0.13)',
+      positive: '#38866B',
+      positiveSoft: 'rgba(56, 134, 107, 0.12)',
+      danger: '#C96370',
+      dangerSoft: 'rgba(201, 99, 112, 0.12)',
+      maskBg: 'rgba(244, 248, 244, 0.93)',
+      shadow: '0 16px 38px rgba(36, 52, 41, 0.14)',
+    },
+    theme: makeMascotTheme('#558B67', '#F4F8F4', '#243429'),
+    renderVisual: (mood, cls) => renderSpriteVisual('/pets/baku-boat.png', '荷舟貘', mood, cls),
+  },
+
+  // ─── 3. Leaf-Bara Series ─────────────────────────────────────────────────────
+  {
+    id: 'bara-leaf',
+    name: '静叶豚',
+    school: 'ecological-synesthesia',
+    layout: 'mascot',
+    badgeIcon: '🎧',
+    eatPrefix: '淡定藏窝',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a8 8 0 0 1 16 0"/><rect x="3" y="13" width="4" height="6" rx="2"/><rect x="17" y="13" width="4" height="6" rx="2"/></svg>',
+    copy: {
+      eatPrefix: '淡定藏窝',
+      maskHeadline: '静叶豚淡定藏进了小窝',
+      adHeadline: '静叶豚顺手藏进了小窝',
+      receiptTitle: '静叶豚 · 小窝藏品条',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#F6F7F1',
+      surface: '#FFFDF9',
+      surfaceSubtle: '#EAEFE2',
+      border: '#D5DFC8',
+      text: '#332A22',
+      muted: '#736C60',
+      accent: '#598A49',
+      accentSoft: 'rgba(89, 138, 73, 0.14)',
+      positive: '#3E8A68',
+      positiveSoft: 'rgba(62, 138, 104, 0.12)',
+      danger: '#C45A4A',
+      dangerSoft: 'rgba(196, 90, 74, 0.12)',
+      maskBg: 'rgba(246, 247, 241, 0.93)',
+      shadow: '0 16px 38px rgba(51, 42, 34, 0.14)',
+    },
+    theme: makeMascotTheme('#598A49', '#F6F7F1', '#332A22'),
+    renderVisual: (mood, cls) => renderSpriteVisual('/pets/bara-leaf.png', '静叶豚', mood, cls),
+  },
+  {
+    id: 'hedgehog-note',
+    name: '便签刺猬',
+    school: 'ecological-synesthesia',
+    layout: 'mascot',
+    badgeIcon: '📝',
+    eatPrefix: '贴进小窝',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14v11l-5 5H5V4z"/><path d="M14 20v-5h5"/></svg>',
+    copy: {
+      eatPrefix: '贴进小窝',
+      maskHeadline: '便签刺猬贴好藏进了小窝',
+      adHeadline: '便签刺猬顺手藏进了小窝',
+      receiptTitle: '便签刺猬 · 小窝藏品条',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#F5F9FC',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#EAF2F8',
+      border: '#D0E1EE',
+      text: '#29333D',
+      muted: '#697B8C',
+      accent: '#3B82B8',
+      accentSoft: 'rgba(59, 130, 184, 0.13)',
+      positive: '#3A8D6E',
+      positiveSoft: 'rgba(58, 141, 110, 0.12)',
+      danger: '#C8564C',
+      dangerSoft: 'rgba(200, 86, 76, 0.12)',
+      maskBg: 'rgba(245, 249, 252, 0.93)',
+      shadow: '0 16px 38px rgba(41, 51, 61, 0.14)',
+    },
+    theme: makeMascotTheme('#3B82B8', '#FEF3B4', '#29333D'),
+    renderVisual: (mood, cls) =>
+      renderSpriteVisual('/pets/hedgehog-note.png', '便签刺猬', mood, cls),
+  },
+  {
+    id: 'fox-ink',
+    name: '钢笔狐',
+    school: 'ecological-synesthesia',
+    layout: 'mascot',
+    badgeIcon: '✒️',
+    eatPrefix: '轻勾藏窝',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><circle cx="11" cy="11" r="1.5"/></svg>',
+    copy: {
+      eatPrefix: '轻勾藏窝',
+      maskHeadline: '钢笔狐偷偷藏进了小窝',
+      adHeadline: '钢笔狐顺手藏进了小窝',
+      receiptTitle: '钢笔狐 · 小窝藏品条',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#FBF7F0',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#F4EBDD',
+      border: '#E5D5BC',
+      text: '#34261B',
+      muted: '#826E5C',
+      accent: '#C97A2B',
+      accentSoft: 'rgba(201, 122, 43, 0.14)',
+      positive: '#357EA8',
+      positiveSoft: 'rgba(53, 126, 168, 0.12)',
+      danger: '#C65248',
+      dangerSoft: 'rgba(198, 82, 72, 0.12)',
+      maskBg: 'rgba(251, 247, 240, 0.93)',
+      shadow: '0 16px 38px rgba(52, 38, 27, 0.15)',
+    },
+    theme: makeMascotTheme('#C97A2B', '#FBF7F0', '#34261B'),
+    renderVisual: (mood, cls) => renderSpriteVisual('/pets/fox-ink.png', '钢笔狐', mood, cls),
+  },
+  {
+    id: 'cloud-hourglass',
+    name: '云朵沙漏',
+    school: 'ecological-synesthesia',
+    layout: 'mascot',
+    badgeIcon: '🍀',
+    eatPrefix: '飘藏小窝',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15h10a3.5 3.5 0 0 0 .5-6.9A5 5 0 0 0 7.8 6.8 3.5 3.5 0 0 0 7 15z"/><path d="M9 19h6M10 15l2 2 2-2"/></svg>',
+    copy: {
+      eatPrefix: '飘藏小窝',
+      maskHeadline: '云朵沙漏轻轻藏进了小窝',
+      adHeadline: '云朵沙漏顺手藏进了小窝',
+      receiptTitle: '云朵沙漏 · 小窝藏品条',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#F2FAFB',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#E4F3F5',
+      border: '#C8E3E8',
+      text: '#22363C',
+      muted: '#638088',
+      accent: '#3F96A8',
+      accentSoft: 'rgba(63, 150, 168, 0.13)',
+      positive: '#46936B',
+      positiveSoft: 'rgba(70, 147, 107, 0.12)',
+      danger: '#C65B5B',
+      dangerSoft: 'rgba(198, 91, 91, 0.12)',
+      maskBg: 'rgba(242, 250, 251, 0.93)',
+      shadow: '0 16px 38px rgba(34, 54, 60, 0.14)',
+    },
+    theme: makeMascotTheme('#3F96A8', '#F2FAFB', '#22363C'),
+    renderVisual: (mood, cls) =>
+      renderSpriteVisual('/pets/cloud-hourglass.png', '云朵沙漏', mood, cls),
+  },
+
+  // ─── 3. Legacy / Dev Companion Skins ─────────────────────────────────────────
+  {
+    id: 'pikachu',
+    name: '皮卡丘',
+    school: 'classic-companion',
+    layout: 'mascot',
+    badgeIcon: '⚡',
+    eatPrefix: '偷偷藏好',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 20.5L7.5 17L6 15.5L11 11.5L9 9.5L19 3.5L21 9.5L14 12.5L15.5 14L10 17.5L11 19L5.5 21.5Z"/></svg>',
+    copy: {
+      eatPrefix: '偷偷藏好',
+      maskHeadline: '皮卡丘偷偷藏进了小窝',
+      adHeadline: '皮卡丘顺手藏进了小窝',
+      receiptTitle: 'NO.025 皮卡丘 · 小窝藏品条',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#FCFBF6',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#F7F3E3',
+      border: '#EBE3C8',
+      text: '#2B2823',
+      muted: '#7B756A',
+      accent: '#D49617',
+      accentSoft: 'rgba(244, 200, 66, 0.22)',
+      positive: '#3E9272',
+      positiveSoft: 'rgba(62, 146, 114, 0.13)',
+      danger: '#E05244',
+      dangerSoft: 'rgba(224, 82, 68, 0.12)',
+      maskBg: 'rgba(252, 251, 246, 0.93)',
+      shadow: '0 16px 38px rgba(43, 40, 35, 0.14)',
+    },
+    theme: makeMascotTheme('#E05244', 'rgba(247, 217, 105, 0.96)', '#2B2823'),
+    renderVisual: (mood, cls) => renderSpriteVisual('/pets/pikachu.png', '皮卡丘', mood, cls),
   },
   {
     id: 'classic',
-    name: '星砂夜读',
+    name: '星砂光球',
     school: 'ecological-synesthesia',
     layout: 'orb',
     badgeIcon: '⏳',
@@ -413,20 +897,20 @@ export const PET_SKINS: readonly PetSkin[] = [
       text: '#EFEAF6',
       muted: '#9F96B0',
       accent: '#D6A667',
-      accentSoft: 'rgba(214, 166, 103, 0.16)',
+      accentSoft: 'rgba(214, 166, 103, 0.17)',
       positive: '#5BB092',
       positiveSoft: 'rgba(91, 176, 146, 0.15)',
       danger: '#DF6E6E',
       dangerSoft: 'rgba(223, 110, 110, 0.15)',
-      maskBg: 'rgba(28, 26, 34, 0.91)',
-      shadow: '0 18px 42px rgba(0, 0, 0, 0.5)',
+      maskBg: 'rgba(28, 26, 34, 0.92)',
+      shadow: '0 18px 42px rgba(0, 0, 0, 0.45)',
     },
     theme: {
-      orbBackground: 'radial-gradient(circle at 30% 25%, #2f2b38, #1c1a22 75%)',
-      orbBorder: 'rgba(214, 166, 103, 0.5)',
-      orbHoverBorder: 'rgba(214, 166, 103, 0.9)',
-      orbEatBorder: '#D6A667',
-      orbShadow: '0 10px 26px rgba(0, 0, 0, 0.45)',
+      orbBackground: 'linear-gradient(145deg, #25222D, #1C1A22)',
+      orbBorder: '#D6A667',
+      orbHoverBorder: '#E5BC84',
+      orbEatBorder: '#5BB092',
+      orbShadow: '0 10px 26px rgba(0, 0, 0, 0.42)',
       counterBg: '#D6A667',
       counterColor: '#1C1A22',
       bubbleBg: '#25222D',
@@ -436,10 +920,10 @@ export const PET_SKINS: readonly PetSkin[] = [
   },
 ];
 
-export function isPetSkinId(value: unknown): value is PetSkinId {
-  return typeof value === 'string' && PET_SKINS.some((skin) => skin.id === value);
-}
-
-export function getPetSkin(id?: string): PetSkin {
-  return PET_SKINS.find((skin) => skin.id === id) ?? PET_SKINS[0];
+export function getPetSkin(skinId?: string): PetSkin {
+  return (
+    PET_SKINS.find((skin) => skin.id === skinId) ??
+    PET_SKINS.find((skin) => skin.id === DEFAULT_PET_SKIN_ID) ??
+    PET_SKINS[0]
+  );
 }
