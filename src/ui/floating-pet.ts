@@ -9,7 +9,9 @@ import type {
 import {
   DEFAULT_PET_SKIN_ID,
   PET_SKINS,
+  applySkinUiTokens,
   getPetSkin,
+  setActivePetSkinId,
   type PetMood,
   type PetSkin,
   type PetSkinId,
@@ -45,7 +47,7 @@ const STYLES = `
     bottom: 24px;
     z-index: 2147483646;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
-    color: #f1f5f9;
+    color: var(--at-text, #3A2B20);
   }
 
   * {
@@ -60,20 +62,20 @@ const STYLES = `
     gap: 12px;
   }
 
-  /* Expandable Drawer */
+  /* Expandable Hand-Journal Drawer */
   .drawer {
-    width: 318px;
+    width: 326px;
     max-height: min(76vh, 620px);
     overflow-y: auto;
-    border-radius: 16px;
-    background: rgba(15, 23, 42, 0.94);
-    border: 1px solid rgba(148, 163, 184, 0.2);
-    box-shadow: 0 18px 42px rgba(2, 6, 23, 0.55);
-    backdrop-filter: blur(14px);
+    border-radius: 18px;
+    background: var(--at-bg, #FAF5EB);
+    color: var(--at-text, #3A2B20);
+    border: 1px solid var(--at-border, #E5D9C3);
+    box-shadow: var(--at-shadow, 0 16px 38px rgba(58, 43, 32, 0.16));
     padding: 14px;
     display: none;
     flex-direction: column;
-    gap: 12px;
+    gap: 11px;
     transform-origin: bottom right;
     animation: drawerIn 160ms ease-out;
   }
@@ -94,25 +96,83 @@ const STYLES = `
     gap: 8px;
   }
 
+  .brand-stamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .stamp-circle {
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    background: var(--at-accent-soft, rgba(176, 114, 67, 0.13));
+    border: 1px solid var(--at-accent, #B07243);
+    color: var(--at-accent, #B07243);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
   .drawer-title {
     font-size: 13px;
     font-weight: 700;
-    color: #f8fafc;
+    color: var(--at-text, #3A2B20);
   }
 
   .badge {
-    font-size: 11px;
+    font-size: 10px;
+    font-weight: 600;
     padding: 2px 8px;
     border-radius: 999px;
-    border: 1px solid rgba(56, 189, 248, 0.35);
-    background: rgba(56, 189, 248, 0.12);
-    color: #7dd3fc;
+    border: 1px solid var(--at-positive, #3D8B6E);
+    background: var(--at-positive-soft, rgba(61, 139, 110, 0.12));
+    color: var(--at-positive, #3D8B6E);
   }
 
   .badge.degraded {
-    border-color: rgba(251, 191, 36, 0.4);
-    background: rgba(251, 191, 36, 0.12);
-    color: #fcd34d;
+    border-color: var(--at-accent, #B07243);
+    background: var(--at-accent-soft, rgba(176, 114, 67, 0.13));
+    color: var(--at-accent, #B07243);
+  }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    background: var(--at-surface-subtle, #F2EAE0);
+    border: 1px solid var(--at-border, #E5D9C3);
+    border-radius: 10px;
+    padding: 3px;
+    gap: 3px;
+  }
+
+  .tab-btn {
+    border: none;
+    background: transparent;
+    color: var(--at-muted, #8A7563);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 0;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: all 140ms ease;
+  }
+
+  .tab-btn.active {
+    background: var(--at-surface, #FFFDF9);
+    color: var(--at-text, #3A2B20);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  }
+
+  .tab-pane {
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .tab-pane.active {
+    display: flex;
   }
 
   .stats-grid {
@@ -122,33 +182,33 @@ const STYLES = `
   }
 
   .stat-card {
-    background: rgba(30, 41, 59, 0.75);
-    border: 1px solid rgba(148, 163, 184, 0.12);
-    border-radius: 10px;
+    background: var(--at-surface, #FFFDF9);
+    border: 1px solid var(--at-border, #E5D9C3);
+    border-radius: 11px;
     padding: 8px 6px;
     text-align: center;
   }
 
   .stat-num {
     font-size: 17px;
-    font-weight: 700;
+    font-weight: 800;
     line-height: 1.2;
   }
 
-  .stat-num.sky { color: #38bdf8; }
-  .stat-num.rose { color: #fb7185; }
-  .stat-num.emerald { color: #34d399; }
+  .stat-num.sky { color: var(--at-accent, #B07243); }
+  .stat-num.rose { color: var(--at-danger, #C45147); }
+  .stat-num.emerald { color: var(--at-positive, #3D8B6E); }
 
   .stat-label {
     font-size: 11px;
-    color: #94a3b8;
+    color: var(--at-muted, #8A7563);
     margin-top: 2px;
   }
 
   .section-title {
     font-size: 11px;
-    font-weight: 600;
-    color: #94a3b8;
+    font-weight: 700;
+    color: var(--at-muted, #8A7563);
     margin-bottom: 6px;
     display: flex;
     justify-content: space-between;
@@ -165,14 +225,14 @@ const STYLES = `
     font-size: 11px;
     padding: 2px 8px;
     border-radius: 999px;
-    background: rgba(244, 63, 94, 0.14);
-    border: 1px solid rgba(244, 63, 94, 0.28);
-    color: #fda4af;
+    background: var(--at-danger-soft, rgba(196, 81, 71, 0.12));
+    border: 1px solid var(--at-danger, #C45147);
+    color: var(--at-danger, #C45147);
   }
 
   .empty-hint {
     font-size: 11px;
-    color: #64748b;
+    color: var(--at-muted, #8A7563);
   }
 
   .recent-list {
@@ -184,72 +244,74 @@ const STYLES = `
   }
 
   .recent-item {
-    background: rgba(30, 41, 59, 0.6);
-    border-radius: 8px;
+    background: var(--at-surface, #FFFDF9);
+    border: 1px solid var(--at-border, #E5D9C3);
+    border-radius: 9px;
     padding: 6px 8px;
     font-size: 11px;
   }
 
   .recent-title {
-    color: #e2e8f0;
+    color: var(--at-text, #3A2B20);
+    font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   .recent-reason {
-    color: #94a3b8;
+    color: var(--at-muted, #8A7563);
     font-size: 10px;
     margin-top: 2px;
   }
 
   .slider-box {
-    background: rgba(30, 41, 59, 0.6);
-    border-radius: 10px;
-    padding: 8px 10px;
+    background: var(--at-surface, #FFFDF9);
+    border: 1px solid var(--at-border, #E5D9C3);
+    border-radius: 11px;
+    padding: 9px 11px;
   }
 
   .slider-box input[type="range"] {
     width: 100%;
-    accent-color: #38bdf8;
+    accent-color: var(--at-accent, #B07243);
     cursor: pointer;
   }
 
   .skin-picker {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: 8px;
+    gap: 7px;
   }
 
   .skin-btn {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
+    gap: 7px;
+    padding: 6px 9px;
     border-radius: 10px;
-    border: 1px solid rgba(148, 163, 184, 0.2);
-    background: rgba(30, 41, 59, 0.65);
-    color: #cbd5e1;
+    border: 1px solid var(--at-border, #E5D9C3);
+    background: var(--at-surface, #FFFDF9);
+    color: var(--at-text, #3A2B20);
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
-    transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
+    transition: border-color 140ms ease, background 140ms ease;
   }
 
   .skin-btn:hover {
-    border-color: rgba(250, 204, 21, 0.55);
-    background: rgba(30, 41, 59, 0.95);
+    border-color: var(--at-accent, #B07243);
   }
 
   .skin-btn.active {
-    border-color: #facc15;
-    background: rgba(250, 204, 21, 0.14);
-    color: #fef08a;
+    border-color: var(--at-accent, #B07243);
+    background: var(--at-accent-soft, rgba(176, 114, 67, 0.13));
+    color: var(--at-accent, #B07243);
   }
 
   .skin-thumb {
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
     flex-shrink: 0;
   }
 
@@ -262,9 +324,9 @@ const STYLES = `
   .backup-btn {
     padding: 6px 10px;
     border-radius: 8px;
-    border: 1px solid rgba(148, 163, 184, 0.24);
-    background: rgba(30, 41, 59, 0.72);
-    color: #e2e8f0;
+    border: 1px solid var(--at-border, #E5D9C3);
+    background: var(--at-surface, #FFFDF9);
+    color: var(--at-text, #3A2B20);
     font-size: 11px;
     font-weight: 600;
     cursor: pointer;
@@ -272,19 +334,19 @@ const STYLES = `
   }
 
   .backup-btn:hover {
-    border-color: rgba(56, 189, 248, 0.65);
-    background: rgba(30, 41, 59, 0.96);
+    border-color: var(--at-accent, #B07243);
+    background: var(--at-accent-soft, rgba(176, 114, 67, 0.13));
   }
 
   .backup-msg {
     font-size: 11px;
-    color: #34d399;
+    color: var(--at-positive, #3D8B6E);
     margin-top: 5px;
     min-height: 15px;
   }
 
   .backup-msg.error {
-    color: #fb7185;
+    color: var(--at-danger, #C45147);
   }
 
   .rule-form {
@@ -298,31 +360,27 @@ const STYLES = `
     min-width: 0;
     padding: 5px 8px;
     border-radius: 8px;
-    border: 1px solid rgba(148, 163, 184, 0.28);
-    background: rgba(15, 23, 42, 0.85);
-    color: #f1f5f9;
+    border: 1px solid var(--at-border, #E5D9C3);
+    background: var(--at-surface, #FFFDF9);
+    color: var(--at-text, #3A2B20);
     font-size: 11px;
     outline: none;
   }
 
   .rule-input:focus {
-    border-color: #38bdf8;
+    border-color: var(--at-accent, #B07243);
   }
 
   .rule-add-btn {
     padding: 5px 10px;
     border-radius: 8px;
-    border: 1px solid rgba(56, 189, 248, 0.45);
-    background: rgba(56, 189, 248, 0.16);
-    color: #bae6fd;
+    border: 1px solid var(--at-accent, #B07243);
+    background: var(--at-accent-soft, rgba(176, 114, 67, 0.13));
+    color: var(--at-accent, #B07243);
     font-size: 11px;
     font-weight: 600;
     cursor: pointer;
     flex-shrink: 0;
-  }
-
-  .rule-add-btn:hover {
-    background: rgba(56, 189, 248, 0.28);
   }
 
   .rule-chip {
@@ -332,9 +390,9 @@ const STYLES = `
     font-size: 11px;
     padding: 2px 7px;
     border-radius: 999px;
-    background: rgba(251, 146, 60, 0.14);
-    border: 1px solid rgba(251, 146, 60, 0.32);
-    color: #fdba74;
+    background: var(--at-accent-soft, rgba(176, 114, 67, 0.13));
+    border: 1px solid var(--at-accent, #B07243);
+    color: var(--at-accent, #B07243);
   }
 
   .pos-chip {
@@ -344,9 +402,9 @@ const STYLES = `
     font-size: 11px;
     padding: 2px 7px;
     border-radius: 999px;
-    background: rgba(52, 211, 153, 0.14);
-    border: 1px solid rgba(52, 211, 153, 0.32);
-    color: #6ee7b7;
+    background: var(--at-positive-soft, rgba(61, 139, 110, 0.12));
+    border: 1px solid var(--at-positive, #3D8B6E);
+    color: var(--at-positive, #3D8B6E);
     max-width: 100%;
   }
 
@@ -377,19 +435,21 @@ const STYLES = `
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    background: rgba(30, 41, 59, 0.6);
+    background: var(--at-surface, #FFFDF9);
+    border: 1px solid var(--at-border, #E5D9C3);
     border-radius: 10px;
     padding: 7px 10px;
     font-size: 11px;
-    color: #cbd5e1;
+    color: var(--at-text, #3A2B20);
     cursor: pointer;
   }
 
   .toggle-row input[type="checkbox"] {
-    accent-color: #38bdf8;
+    accent-color: var(--at-accent, #B07243);
     width: 14px;
     height: 14px;
     cursor: pointer;
+    flex-shrink: 0;
   }
 
   /* Floating Pet Button (Orb or Free-standing Mascot) */
@@ -714,6 +774,7 @@ export class FloatingPetController {
   private shadow: ShadowRoot | null = null;
   private wrapEl: HTMLDivElement | null = null;
   private drawerEl: HTMLDivElement | null = null;
+  private drawerStampEl: HTMLSpanElement | null = null;
   private drawerTitleEl: HTMLSpanElement | null = null;
   private petBtnEl: HTMLButtonElement | null = null;
   private counterEl: HTMLSpanElement | null = null;
@@ -787,169 +848,186 @@ export class FloatingPetController {
     const wrap = document.createElement('div');
     wrap.className = 'wrap';
     wrap.innerHTML = `
-      <div class="drawer" role="dialog" aria-label="AT Pet 过滤面板">
+      <div class="drawer" role="dialog" aria-label="AT Pet 护时手账">
         <div class="drawer-header">
-          <span class="drawer-title" data-role="title">${this.activeSkin.badgeIcon} AT Pet</span>
+          <div class="brand-stamp">
+            <span class="stamp-circle" data-role="stamp">${this.activeSkin.synecdocheSvg}</span>
+            <span class="drawer-title" data-role="title">AT Pet · ${this.activeSkin.name}</span>
+          </div>
           <span class="badge degraded" data-role="badge">轻装规则模式</span>
         </div>
 
-        <div class="stats-grid">
-          <div class="stat-card">
-            <div class="stat-num sky" data-role="eaten">0</div>
-            <div class="stat-label">今日吃掉</div>
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="home">小窝</button>
+          <button type="button" class="tab-btn" data-tab="memory">记忆</button>
+          <button type="button" class="tab-btn" data-tab="settings">设置</button>
+        </div>
+
+        <!-- Tab 1: 小窝（高频状态与守护） -->
+        <div class="tab-pane active" data-pane="home">
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-num sky" data-role="eaten">0</div>
+              <div class="stat-label">今日藏进小窝</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-num rose" data-role="neg">0</div>
+              <div class="stat-label">偏好样本库</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-num emerald" data-role="pos">0</div>
+              <div class="stat-label">常驻首页库</div>
+            </div>
           </div>
-          <div class="stat-card">
-            <div class="stat-num rose" data-role="neg">0</div>
-            <div class="stat-label">负样本库</div>
+
+          <label class="toggle-row">
+            <span>顺手藏起推广卡片</span>
+            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.hideAds ? 'checked' : ''} data-role="hide-ads" />
+          </label>
+
+          <label class="toggle-row">
+            <span>顺手藏起直播 / 番剧 / 漫画卡片</span>
+            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.hideFloorCards ? 'checked' : ''} data-role="hide-floor" />
+          </label>
+
+          <label class="toggle-row">
+            <span>音轨防洗脑守卫（鼓点 / 循环 / 滥用BGM）</span>
+            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableAudioStyleGuard ? 'checked' : ''} data-role="audio-guard" />
+          </label>
+
+          <label class="toggle-row">
+            <span>悬停卡片静默试听预警</span>
+            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableHoverAudioPreview ? 'checked' : ''} data-role="hover-audio" />
+          </label>
+
+          <label class="toggle-row">
+            <span>直接收走已藏卡片（无遮罩补位）</span>
+            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.removeBlockedCards ? 'checked' : ''} data-role="remove-blocked" />
+          </label>
+
+          <div>
+            <div class="section-title"><span>最近藏进小窝</span></div>
+            <div class="recent-list" data-role="recent">
+              <span class="empty-hint">小窝里还没藏东西</span>
+            </div>
           </div>
-          <div class="stat-card">
-            <div class="stat-num emerald" data-role="pos">0</div>
-            <div class="stat-label">白库纠偏</div>
+
+          <div>
+            <div class="section-title"><span>小窝里的常见主题</span></div>
+            <div class="cloud" data-role="cloud">
+              <span class="empty-hint">投喂几条内容后自动生成词云</span>
+            </div>
           </div>
         </div>
 
-        <div class="slider-box" style="padding:8px 10px">
-          <div class="section-title" style="margin-bottom:4px">
-            <span>记忆体检（v4 净价值治理）</span>
-            <button type="button" data-role="mem-purge-btn" style="display:none;border:none;background:rgba(244,63,94,0.16);color:#fda4af;border-radius:6px;padding:2px 7px;font-size:10px;cursor:pointer">清理已退役</button>
+        <!-- Tab 2: 记忆（v4 体检、白库、黑名单、音轨指纹） -->
+        <div class="tab-pane" data-pane="memory">
+          <div class="slider-box" style="padding:8px 10px">
+            <div class="section-title" style="margin-bottom:4px">
+              <span>记忆体检（v4 净价值治理）</span>
+              <button type="button" data-role="mem-purge-btn" style="display:none;border:1px solid var(--at-danger);background:var(--at-danger-soft);color:var(--at-danger);border-radius:6px;padding:2px 7px;font-size:10px;cursor:pointer">清理已退役</button>
+            </div>
+            <div class="empty-hint" data-role="mem-health-summary" style="color:var(--at-text);line-height:1.5">长期慢记忆 0 · 短期快记忆 0 · 软遗忘 0 · 已退役 0</div>
+            <div class="cloud" data-role="mem-evicted-list" style="margin-top:4px;display:none"></div>
           </div>
-          <div class="empty-hint" data-role="mem-health-summary" style="color:#cbd5e1;line-height:1.5">长期慢记忆 0 · 短期快记忆 0 · 软遗忘 0 · 已退役 0</div>
-          <div class="cloud" data-role="mem-evicted-list" style="margin-top:4px;display:none"></div>
-        </div>
 
-        <div>
-          <div class="section-title"><span>宠物形象</span></div>
-          <div class="skin-picker" data-role="skin-picker">
-            ${skinButtonsHtml}
+          <div data-role="pos-section" style="display:none">
+            <div class="section-title"><span>白库纠偏保护（点 × 取消保护）</span></div>
+            <div class="cloud" data-role="pos-list"></div>
           </div>
-        </div>
 
-        <div>
-          <div class="section-title"><span>被吃掉的垃圾词云</span></div>
-          <div class="cloud" data-role="cloud">
-            <span class="empty-hint">投喂几条内容后自动生成词云</span>
+          <div>
+            <div class="section-title"><span>关键词 / UP 主黑名单（L1 秒拦）</span></div>
+            <form class="rule-form" data-role="rule-form">
+              <input type="text" class="rule-input" placeholder="屏蔽词（逗号分隔，如 保姆级,王炸）" data-role="rule-input" />
+              <button type="submit" class="rule-add-btn">添加</button>
+            </form>
+            <div class="cloud" data-role="rules-list">
+              <span class="empty-hint">暂无自定义屏蔽词</span>
+            </div>
           </div>
-        </div>
 
-        <div>
-          <div class="section-title"><span>最近拦截</span></div>
-          <div class="recent-list" data-role="recent">
-            <span class="empty-hint">暂未拦截内容</span>
-          </div>
-        </div>
-
-        <div class="slider-box">
-          <div class="section-title" style="margin-bottom:4px">
-            <span>语义拦截阈值（越低越严格）</span>
-            <span data-role="threshold-val" style="color:#38bdf8;font-family:monospace">${DEFAULT_FILTER_CONFIG.l2Threshold.toFixed(2)}</span>
-          </div>
-          <input type="range" min="0.45" max="0.85" step="0.01" value="${DEFAULT_FILTER_CONFIG.l2Threshold}" data-role="threshold" />
-
-          <div class="section-title" style="margin-top:8px;margin-bottom:4px">
-            <span>白库排斥系数 α（越小保护越柔和）</span>
-            <span data-role="alpha-val" style="color:#34d399;font-family:monospace">${DEFAULT_FILTER_CONFIG.positiveAlpha.toFixed(2)}</span>
-          </div>
-          <input type="range" min="0" max="0.50" step="0.01" value="${DEFAULT_FILTER_CONFIG.positiveAlpha}" data-role="alpha" />
-
-          <div class="section-title" style="margin-top:8px;margin-bottom:4px">
-            <span>白库触发门槛（高于此相似度才保护）</span>
-            <span data-role="pos-min-val" style="color:#34d399;font-family:monospace">${DEFAULT_FILTER_CONFIG.positiveMinSim.toFixed(2)}</span>
-          </div>
-          <input type="range" min="0.45" max="0.90" step="0.01" value="${DEFAULT_FILTER_CONFIG.positiveMinSim}" data-role="pos-min" />
-        </div>
-
-        <label class="toggle-row">
-          <span>投喂时同步点 B 站「不感兴趣」</span>
-          <input type="checkbox" ${DEFAULT_FILTER_CONFIG.syncNativeDislike ? 'checked' : ''} data-role="sync-dislike" />
-        </label>
-
-        <label class="toggle-row">
-          <span>🛡️ 直接吃掉并隐藏「广告」卡片</span>
-          <input type="checkbox" ${DEFAULT_FILTER_CONFIG.hideAds ? 'checked' : ''} data-role="hide-ads" />
-        </label>
-
-        <label class="toggle-row">
-          <span>📺 隐藏直播 / 番剧 / 漫画等非视频推广</span>
-          <input type="checkbox" ${DEFAULT_FILTER_CONFIG.hideFloorCards ? 'checked' : ''} data-role="hide-floor" />
-        </label>
-
-        <label class="toggle-row">
-          <span>📊 外显参数融合（点赞率/弹幕/时长/已关注）</span>
-          <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSignalFusion ? 'checked' : ''} data-role="signal-fusion" />
-        </label>
-
-        <label class="toggle-row">
-          <span>⏩ 自动跳过恰饭片段（SponsorBlock）</span>
-          <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSponsorBlock ? 'checked' : ''} data-role="sponsor-block" />
-        </label>
-
-        <label class="toggle-row">
-          <span>🎧 音轨风格守卫（土嗨鼓点 / 洗脑循环 / 滥用BGM）</span>
-          <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableAudioStyleGuard ? 'checked' : ''} data-role="audio-guard" />
-        </label>
-
-        <label class="toggle-row">
-          <span>🧠 音频大模型 CLAP（风格泛化 · <span data-role="clap-status" style="color:#94a3b8">未开启</span>）</span>
-          <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableAudioClap ? 'checked' : ''} data-role="audio-clap" />
-        </label>
-
-        <label class="toggle-row">
-          <span>👆 悬停卡片静默试听（提前预警难听BGM/恰饭）</span>
-          <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableHoverAudioPreview ? 'checked' : ''} data-role="hover-audio" />
-        </label>
-
-        <label class="toggle-row">
-          <span>🧹 直接移除已吃掉卡片（无遮罩，高准确度后可开启）</span>
-          <input type="checkbox" ${DEFAULT_FILTER_CONFIG.removeBlockedCards ? 'checked' : ''} data-role="remove-blocked" />
-        </label>
-
-        <label class="toggle-row">
-          <span>🔍 调试模式（卡片左上角显示打分）</span>
-          <input type="checkbox" ${DEFAULT_FILTER_CONFIG.debugMode ? 'checked' : ''} data-role="debug-mode" />
-        </label>
-
-        <div>
-          <div class="section-title"><span>关键词 / UP 主黑名单（L1 秒拦）</span></div>
-          <form class="rule-form" data-role="rule-form">
-            <input type="text" class="rule-input" placeholder="屏蔽词（逗号分隔，如 保姆级,王炸）" data-role="rule-input" />
-            <button type="submit" class="rule-add-btn">添加</button>
-          </form>
-          <div class="cloud" data-role="rules-list">
-            <span class="empty-hint">暂无自定义屏蔽词</span>
+          <div>
+            <div class="section-title"><span>音轨指纹库（硬拉黑 / 滥用降权）</span></div>
+            <div class="backup-row" style="margin-bottom:6px">
+              <button type="button" class="backup-btn" data-role="bgm-capture-btn" style="border-color:var(--at-danger);color:var(--at-danger)">硬拉黑（4秒）</button>
+              <button type="button" class="backup-btn" data-role="bgm-penalty-btn" style="border-color:var(--at-accent);color:var(--at-accent)">滥用降权（4秒）</button>
+            </div>
+            <label class="toggle-row" style="margin-bottom:6px">
+              <span>音频大模型 CLAP（风格泛化 · <span data-role="clap-status" style="color:var(--at-muted)">未开启</span>）</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableAudioClap ? 'checked' : ''} data-role="audio-clap" />
+            </label>
+            <div class="cloud" data-role="bgm-list">
+              <span class="empty-hint">暂无已收录 BGM（已内置 Sold Out 等常见滥用歌名）</span>
+            </div>
+            <div class="backup-msg" data-role="bgm-msg"></div>
+            <div class="empty-hint" data-role="audio-diag" style="margin-top:4px;line-height:1.4;font-family:ui-monospace,monospace"></div>
           </div>
         </div>
 
-        <div data-role="pos-section" style="display:none">
-          <div class="section-title"><span>白库纠偏保护（点 × 取消保护）</span></div>
-          <div class="cloud" data-role="pos-list"></div>
-        </div>
+        <!-- Tab 3: 设置（主题包、阈值滑块、云同步） -->
+        <div class="tab-pane" data-pane="settings">
+          <div>
+            <div class="section-title"><span>宠物主题包</span></div>
+            <div class="skin-picker" data-role="skin-picker">
+              ${skinButtonsHtml}
+            </div>
+          </div>
 
-        <div>
-          <div class="section-title"><span>🎵 音轨指纹库（硬拉黑 / 烂大街降权）</span></div>
-          <div class="backup-row" style="margin-bottom:6px">
-            <button type="button" class="backup-btn" data-role="bgm-capture-btn" style="border-color:rgba(168,85,247,0.45);color:#d8b4fe">🎙 硬拉黑（4秒）</button>
-            <button type="button" class="backup-btn" data-role="bgm-penalty-btn" style="border-color:rgba(251,191,36,0.45);color:#fde68a">🏷 滥用降权（4秒）</button>
-          </div>
-          <div class="cloud" data-role="bgm-list">
-            <span class="empty-hint">暂无已收录 BGM（已内置 Sold Out 等常见滥用歌名）</span>
-          </div>
-          <div class="backup-msg" data-role="bgm-msg"></div>
-          <div class="empty-hint" data-role="audio-diag" style="margin-top:4px;line-height:1.4;font-family:ui-monospace,monospace"></div>
-        </div>
+          <div class="slider-box">
+            <div class="section-title" style="margin-bottom:4px">
+              <span>语义收纳灵敏度（越低越容易收进小窝）</span>
+              <span data-role="threshold-val" style="color:var(--at-accent);font-family:monospace">${DEFAULT_FILTER_CONFIG.l2Threshold.toFixed(2)}</span>
+            </div>
+            <input type="range" min="0.45" max="0.85" step="0.01" value="${DEFAULT_FILTER_CONFIG.l2Threshold}" data-role="threshold" />
 
-        <div>
-          <div class="section-title"><span>云同步与备份</span></div>
-          <div class="backup-row" style="margin-bottom:6px">
-            <button type="button" class="backup-btn" data-role="sync-pull-btn" title="只从 Chrome 云端拉取并智能合并到本地，不会覆盖云端" style="border-color:rgba(16,185,129,0.45);color:#a7f3d0">⬇️ 从云端拉取</button>
-            <button type="button" class="backup-btn" data-role="sync-now-btn" title="先拉取云端合并，再把本地最新数据同步到 Chrome 账号" style="border-color:rgba(56,189,248,0.45);color:#bae6fd">🔄 双向同步</button>
+            <div class="section-title" style="margin-top:8px;margin-bottom:4px">
+              <span>白库排斥系数 α（越小保护越柔和）</span>
+              <span data-role="alpha-val" style="color:var(--at-positive);font-family:monospace">${DEFAULT_FILTER_CONFIG.positiveAlpha.toFixed(2)}</span>
+            </div>
+            <input type="range" min="0" max="0.50" step="0.01" value="${DEFAULT_FILTER_CONFIG.positiveAlpha}" data-role="alpha" />
+
+            <div class="section-title" style="margin-top:8px;margin-bottom:4px">
+              <span>白库触发门槛（高于此相似度才保护）</span>
+              <span data-role="pos-min-val" style="color:var(--at-positive);font-family:monospace">${DEFAULT_FILTER_CONFIG.positiveMinSim.toFixed(2)}</span>
+            </div>
+            <input type="range" min="0.45" max="0.90" step="0.01" value="${DEFAULT_FILTER_CONFIG.positiveMinSim}" data-role="pos-min" />
           </div>
-          <div class="backup-row">
-            <button type="button" class="backup-btn" data-role="export-btn">导出 JSON</button>
-            <button type="button" class="backup-btn" data-role="import-btn">导入 JSON</button>
+
+          <label class="toggle-row">
+            <span>投喂时同步点 B 站「不感兴趣」</span>
+            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.syncNativeDislike ? 'checked' : ''} data-role="sync-dislike" />
+          </label>
+
+          <label class="toggle-row">
+            <span>外显参数融合（点赞率 / 弹幕 / 时长 / 已关注）</span>
+            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSignalFusion ? 'checked' : ''} data-role="signal-fusion" />
+          </label>
+
+          <label class="toggle-row">
+            <span>自动跳过恰饭片段（SponsorBlock）</span>
+            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSponsorBlock ? 'checked' : ''} data-role="sponsor-block" />
+          </label>
+
+          <label class="toggle-row">
+            <span>调试模式（卡片左上角显示打分）</span>
+            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.debugMode ? 'checked' : ''} data-role="debug-mode" />
+          </label>
+
+          <div>
+            <div class="section-title"><span>云同步与备份</span></div>
+            <div class="backup-row" style="margin-bottom:6px">
+              <button type="button" class="backup-btn" data-role="sync-pull-btn" title="只从 Chrome 云端拉取并智能合并到本地，不会覆盖云端" style="border-color:var(--at-positive);color:var(--at-positive)">从云端拉取</button>
+              <button type="button" class="backup-btn" data-role="sync-now-btn" title="先拉取云端合并，再把本地最新数据同步到 Chrome 账号" style="border-color:var(--at-accent);color:var(--at-accent)">双向同步</button>
+            </div>
+            <div class="backup-row">
+              <button type="button" class="backup-btn" data-role="export-btn">导出 JSON</button>
+              <button type="button" class="backup-btn" data-role="import-btn">导入 JSON</button>
+            </div>
+            <div class="empty-hint" style="margin-top:4px;line-height:1.4">需登录同一 Chrome 账号并开启扩展同步；无外网请用 JSON 备份</div>
+            <input type="file" accept="application/json,.json" data-role="import-file" style="display:none" />
+            <div class="backup-msg" data-role="backup-msg"></div>
           </div>
-          <div class="empty-hint" style="margin-top:4px;line-height:1.4">需登录同一 Chrome 账号并开启扩展同步；无外网请用 JSON 备份</div>
-          <input type="file" accept="application/json,.json" data-role="import-file" style="display:none" />
-          <div class="backup-msg" data-role="backup-msg"></div>
         </div>
       </div>
 
@@ -967,7 +1045,18 @@ export class FloatingPetController {
     this.shadow = shadow;
     this.wrapEl = wrap;
     this.drawerEl = shadow.querySelector('.drawer');
+    this.drawerStampEl = shadow.querySelector('[data-role="stamp"]');
     this.drawerTitleEl = shadow.querySelector('[data-role="title"]');
+
+    const tabBtns = shadow.querySelectorAll<HTMLButtonElement>('[data-tab]');
+    const tabPanes = shadow.querySelectorAll<HTMLDivElement>('[data-pane]');
+    tabBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        tabBtns.forEach((b) => b.classList.toggle('active', b === btn));
+        tabPanes.forEach((p) => p.classList.toggle('active', p.dataset.pane === target));
+      });
+    });
     this.petBtnEl = shadow.querySelector('.pet-btn');
     this.counterEl = shadow.querySelector('[data-role="counter"]');
     this.dotEl = shadow.querySelector('[data-role="dot"]');
@@ -1374,10 +1463,11 @@ export class FloatingPetController {
   }
 
   applySkin(skinId?: PetSkinId): void {
-    const skin = getPetSkin(skinId);
+    const skin = setActivePetSkinId(skinId);
     this.activeSkin = skin;
 
     if (this.wrapEl) {
+      applySkinUiTokens(this.wrapEl, skin);
       this.wrapEl.style.setProperty('--orb-bg', skin.theme.orbBackground);
       this.wrapEl.style.setProperty('--orb-border', skin.theme.orbBorder);
       this.wrapEl.style.setProperty('--orb-hover-border', skin.theme.orbHoverBorder);
@@ -1396,8 +1486,12 @@ export class FloatingPetController {
       }
     }
 
+    if (this.drawerStampEl) {
+      this.drawerStampEl.innerHTML = skin.synecdocheSvg;
+    }
+
     if (this.drawerTitleEl) {
-      this.drawerTitleEl.textContent = `${skin.badgeIcon} AT Pet`;
+      this.drawerTitleEl.textContent = `AT Pet · ${skin.name}`;
     }
 
     if (this.skinPickerEl) {
@@ -1642,7 +1736,7 @@ export class FloatingPetController {
       if (status.recentEaten.length === 0) {
         const empty = document.createElement('span');
         empty.className = 'empty-hint';
-        empty.textContent = '暂未拦截内容';
+        empty.textContent = '小窝里还没藏东西';
         this.recentEl.appendChild(empty);
       } else {
         for (const entry of status.recentEaten) {

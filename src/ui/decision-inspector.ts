@@ -1,4 +1,5 @@
 import type { FilterDecision, NormalizedItem } from '@/types/item';
+import { applySkinUiTokens, getActivePetSkin } from '@/ui/pet-skins';
 
 const INSPECTOR_HOST_ID = 'afp-decision-inspector-host';
 
@@ -8,26 +9,36 @@ const STYLES = `
     position: fixed;
     z-index: 2147483647;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
-    color: #f1f5f9;
+    color: var(--at-text, #3A2B20);
   }
 
   * {
     box-sizing: border-box;
   }
 
-  .card {
-    width: 340px;
+  .receipt-wrap {
+    width: 336px;
     max-width: calc(100vw - 24px);
-    border-radius: 14px;
-    background: rgba(15, 23, 42, 0.97);
-    border: 1px solid rgba(148, 163, 184, 0.28);
-    box-shadow: 0 20px 48px rgba(2, 6, 23, 0.65);
-    backdrop-filter: blur(16px);
-    padding: 13px 14px;
+    filter: drop-shadow(0 14px 28px rgba(30, 22, 16, 0.22));
+    animation: popIn 130ms ease-out;
+  }
+
+  .card {
+    border-radius: 14px 14px 0 0;
+    background: var(--at-surface, #FFFDF9);
+    border: 1px solid var(--at-border, #E5D9C3);
+    border-bottom: none;
+    padding: 13px 15px 11px;
     display: flex;
     flex-direction: column;
     gap: 10px;
-    animation: popIn 130ms ease-out;
+  }
+
+  .zig {
+    display: block;
+    width: 100%;
+    height: 9px;
+    color: var(--at-surface, #FFFDF9);
   }
 
   @keyframes popIn {
@@ -40,40 +51,55 @@ const STYLES = `
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    padding-bottom: 9px;
+    border-bottom: 1.5px dashed var(--at-border, #E5D9C3);
   }
 
   .title-wrap {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     font-size: 13px;
     font-weight: 700;
-    color: #f8fafc;
+    color: var(--at-text, #3A2B20);
+  }
+
+  .stamp {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: var(--at-accent-soft, rgba(176, 114, 67, 0.13));
+    border: 1px solid var(--at-accent, #B07243);
+    color: var(--at-accent, #B07243);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
   }
 
   .verdict {
-    font-size: 11px;
-    font-weight: 600;
+    font-size: 10px;
+    font-weight: 700;
     padding: 2px 8px;
     border-radius: 999px;
   }
 
   .verdict.blocked {
-    background: rgba(239, 68, 68, 0.18);
-    border: 1px solid rgba(248, 113, 113, 0.5);
-    color: #fca5a5;
+    background: var(--at-danger-soft, rgba(196, 81, 71, 0.12));
+    border: 1px solid var(--at-danger, #C45147);
+    color: var(--at-danger, #C45147);
   }
 
   .verdict.passed {
-    background: rgba(52, 211, 153, 0.16);
-    border: 1px solid rgba(52, 211, 153, 0.45);
-    color: #6ee7b7;
+    background: var(--at-positive-soft, rgba(61, 139, 110, 0.12));
+    border: 1px solid var(--at-positive, #3D8B6E);
+    color: var(--at-positive, #3D8B6E);
   }
 
   .close-btn {
     border: none;
     background: transparent;
-    color: #94a3b8;
+    color: var(--at-muted, #8A7563);
     font-size: 16px;
     line-height: 1;
     cursor: pointer;
@@ -81,21 +107,20 @@ const STYLES = `
   }
 
   .close-btn:hover {
-    color: #fff;
+    color: var(--at-text, #3A2B20);
   }
 
   .video-meta {
     font-size: 11px;
-    color: #cbd5e1;
-    background: rgba(30, 41, 59, 0.72);
+    color: var(--at-text, #3A2B20);
+    background: var(--at-surface-subtle, #F2EAE0);
     border-radius: 8px;
-    padding: 7px 9px;
+    padding: 8px 10px;
     line-height: 1.45;
   }
 
   .video-title {
     font-weight: 600;
-    color: #f1f5f9;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -104,13 +129,13 @@ const STYLES = `
 
   .video-sub {
     margin-top: 3px;
-    color: #94a3b8;
+    color: var(--at-muted, #8A7563);
     font-size: 10px;
   }
 
   .step {
-    background: rgba(30, 41, 59, 0.55);
-    border: 1px solid rgba(148, 163, 184, 0.14);
+    background: var(--at-bg, #FAF5EB);
+    border: 1px solid var(--at-border, #E5D9C3);
     border-radius: 9px;
     padding: 8px 10px;
     display: flex;
@@ -120,22 +145,22 @@ const STYLES = `
 
   .step-head {
     display: flex;
-    align-items: center;
     justify-content: space-between;
+    align-items: center;
     font-size: 11px;
     font-weight: 600;
-    color: #cbd5e1;
+    color: var(--at-text, #3A2B20);
   }
 
   .mono {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-weight: 700;
   }
 
   .bar-track {
-    width: 100%;
     height: 5px;
     border-radius: 999px;
-    background: rgba(15, 23, 42, 0.8);
+    background: var(--at-surface-subtle, #F2EAE0);
     overflow: hidden;
   }
 
@@ -144,73 +169,83 @@ const STYLES = `
     border-radius: 999px;
   }
 
-  .bar-neg { background: linear-gradient(90deg, #f59e0b, #ef4444); }
-  .bar-pos { background: linear-gradient(90deg, #10b981, #34d399); }
+  .bar-neg {
+    background: var(--at-danger, #C45147);
+  }
+
+  .bar-pos {
+    background: var(--at-positive, #3D8B6E);
+  }
 
   .desc {
     font-size: 11px;
-    color: #94a3b8;
+    color: var(--at-muted, #8A7563);
     line-height: 1.4;
-    word-break: break-word;
   }
 
-  .chips {
+  .pills {
     display: flex;
     flex-wrap: wrap;
-    gap: 5px;
+    gap: 4px;
   }
 
-  .chip {
+  .pill {
     font-size: 10px;
     padding: 2px 7px;
     border-radius: 999px;
-    background: rgba(51, 65, 85, 0.85);
-    color: #e2e8f0;
+    background: var(--at-surface, #FFFDF9);
+    color: var(--at-muted, #8A7563);
+    border: 1px solid var(--at-border, #E5D9C3);
   }
 
-  .chip.warn {
-    background: rgba(244, 63, 94, 0.16);
-    border: 1px solid rgba(244, 63, 94, 0.35);
-    color: #fda4af;
+  .pill.warn {
+    background: var(--at-danger-soft, rgba(196, 81, 71, 0.12));
+    color: var(--at-danger, #C45147);
+    border-color: var(--at-danger, #C45147);
   }
 
-  .chip.good {
-    background: rgba(16, 185, 129, 0.16);
-    border: 1px solid rgba(16, 185, 129, 0.35);
-    color: #6ee7b7;
+  .pill.good {
+    background: var(--at-positive-soft, rgba(61, 139, 110, 0.12));
+    color: var(--at-positive, #3D8B6E);
+    border-color: var(--at-positive, #3D8B6E);
   }
 
   .formula {
-    border-radius: 9px;
-    padding: 8px 10px;
-    background: rgba(2, 6, 23, 0.72);
-    border: 1px solid rgba(56, 189, 248, 0.25);
-    font-size: 11px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-  }
-
-  .formula-eq {
-    color: #e2e8f0;
+    padding-top: 9px;
+    border-top: 1.5px dashed var(--at-border, #E5D9C3);
+    font-size: 11px;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
-  .formula-res.blocked { color: #fca5a5; font-weight: 700; }
-  .formula-res.passed { color: #6ee7b7; font-weight: 700; }
+  .formula-eq {
+    color: var(--at-text, #3A2B20);
+    font-weight: 700;
+  }
+
+  .formula-res.blocked {
+    color: var(--at-danger, #C45147);
+    font-weight: 700;
+  }
+
+  .formula-res.passed {
+    color: var(--at-positive, #3D8B6E);
+    font-weight: 700;
+  }
 `;
 
 function formatCount(n?: number): string {
-  if (typeof n !== 'number') return '未知';
+  if (typeof n !== 'number' || !Number.isFinite(n)) return '未知';
   if (n >= 10000) return `${(n / 10000).toFixed(1)}万`;
-  return String(n);
+  return String(Math.round(n));
 }
 
 function formatDuration(sec?: number): string {
-  if (typeof sec !== 'number' || sec <= 0) return '未知';
+  if (typeof sec !== 'number' || !Number.isFinite(sec) || sec <= 0) return '未知';
   const m = Math.floor(sec / 60);
-  const s = sec % 60;
+  const s = Math.floor(sec % 60);
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
@@ -233,7 +268,8 @@ export function closeDecisionInspector(): void {
 }
 
 /**
- * Show a human-readable 4-step AI decision breakdown card anchored near the clicked element.
+ * Show a warm hand-journal Decision Receipt anchored near the clicked element,
+ * dynamically styled with the active PetThemePack's tokens and synecdoche seal.
  */
 export function openDecisionInspector(
   anchorEl: HTMLElement,
@@ -242,8 +278,10 @@ export function openDecisionInspector(
 ): void {
   closeDecisionInspector();
 
+  const skin = getActivePetSkin();
   const host = document.createElement('div');
   host.id = INSPECTOR_HOST_ID;
+  applySkinUiTokens(host, skin);
   const shadow = host.attachShadow({ mode: 'open' });
 
   const style = document.createElement('style');
@@ -256,27 +294,24 @@ export function openDecisionInspector(
   const likeRateText =
     typeof views === 'number' && views > 0 && typeof likes === 'number'
       ? `${((likes / views) * 100).toFixed(1)}%`
-      : '无接口点赞';
+      : '未知 (无接口点赞)';
 
-  const rawMetricChips = [
-    `播放 ${formatCount(views)}`,
-    `点赞 ${formatCount(likes)} (${likeRateText})`,
-    `弹幕 ${formatCount(danmaku)}`,
-    `时长 ${formatDuration(item.duration_sec)}`,
-    item.is_followed ? '已关注 UP' : '未关注',
-  ];
-
-  const sigNotes = d?.signalNotes ?? [];
+  const verdictLabel = decision.blocked ? '已挡下' : '放行';
+  const negPct = d ? Math.min(100, Math.round(d.maxNeg * 100)) : 0;
+  const posPct = d ? Math.min(100, Math.round(d.maxPos * 100)) : 0;
   const sigDelta = d?.signalDelta ?? 0;
-  const negPct = d ? Math.min(100, Math.max(0, Math.round(d.maxNeg * 100))) : 0;
-  const posPct = d ? Math.min(100, Math.max(0, Math.round(d.maxPos * 100))) : 0;
-  const posPenalty = d && d.effectivePos > 0 ? Number((d.maxNeg + sigDelta - decision.score).toFixed(2)) : 0;
+  const sigText = sigDelta === 0 ? '0.00' : `${sigDelta > 0 ? '+' : ''}${sigDelta.toFixed(2)}`;
+  const posPenalty = d ? Math.max(0, d.maxNeg + sigDelta - decision.score) : 0;
 
-  const verdictLabel = decision.blocked
-    ? '🔴 已吃掉'
-    : decision.reason === '已关注UP主豁免'
-      ? '🛡 已关注豁免'
-      : '🟢 放行';
+  const signalNotesHtml =
+    d?.signalNotes && d.signalNotes.length > 0
+      ? d.signalNotes
+          .map((note) => {
+            const cls = note.includes('+') ? 'warn' : 'good';
+            return `<span class="pill ${cls}">${escapeHtml(note)}</span>`;
+          })
+          .join('')
+      : '<span class="pill">无明显异常加减分</span>';
 
   const stepsHtml =
     decision.layer === 'L1'
@@ -289,8 +324,8 @@ export function openDecisionInspector(
         ? `
         <div class="step">
           <div class="step-head">
-            <span>① 语义对比（负样本库）</span>
-            <span class="mono" style="color:#fda4af">${d.maxNeg.toFixed(3)}</span>
+            <span>① 语义对比（Top-3 负样本）</span>
+            <span class="mono" style="color:var(--at-danger)">${d.maxNeg.toFixed(3)}</span>
           </div>
           <div class="bar-track"><div class="bar-fill bar-neg" style="width:${negPct}%"></div></div>
           <div class="desc">${
@@ -303,7 +338,7 @@ export function openDecisionInspector(
         <div class="step">
           <div class="step-head">
             <span>② 白库保护（正样本库）</span>
-            <span class="mono" style="color:#6ee7b7">${
+            <span class="mono" style="color:var(--at-positive)">${
               d.effectivePos > 0 ? `-${posPenalty.toFixed(2)} (已生效)` : `${d.maxPos.toFixed(3)} (未达门槛)`
             }</span>
           </div>
@@ -317,26 +352,19 @@ export function openDecisionInspector(
 
         <div class="step">
           <div class="step-head">
-            <span>③ 外显体检（接口 + DOM 信号）</span>
-            <span class="mono" style="color:${sigDelta > 0 ? '#fda4af' : sigDelta < 0 ? '#6ee7b7' : '#94a3b8'}">${
-              sigDelta > 0 ? `+${sigDelta.toFixed(2)}` : sigDelta.toFixed(2)
-            }</span>
+            <span>③ 外显体检（接口 + DOM）</span>
+            <span class="mono" style="color:${
+              sigDelta > 0 ? 'var(--at-danger)' : sigDelta < 0 ? 'var(--at-positive)' : 'var(--at-muted)'
+            }">${sigText}</span>
           </div>
-          <div class="chips">
-            ${rawMetricChips.map((c) => `<span class="chip">${escapeHtml(c)}</span>`).join('')}
+          <div class="pills">
+            <span class="pill">播放 ${formatCount(views)}</span>
+            <span class="pill">点赞 ${likeRateText}</span>
+            <span class="pill">弹幕 ${formatCount(danmaku)}</span>
+            <span class="pill">时长 ${formatDuration(item.duration_sec)}</span>
+            <span class="pill ${item.is_followed ? 'good' : ''}">${item.is_followed ? '已关注 UP' : '未关注'}</span>
           </div>
-          <div class="chips">
-            ${
-              sigNotes.length > 0
-                ? sigNotes
-                    .map((n) => {
-                      const cls = n.includes('+') ? 'warn' : 'good';
-                      return `<span class="chip ${cls}">${escapeHtml(n)}</span>`;
-                    })
-                    .join('')
-                : '<span class="desc">各项外显指标正常，无额外加减分</span>'
-            }
-          </div>
+          <div class="pills">${signalNotesHtml}</div>
         </div>
 
         <div class="formula">
@@ -353,39 +381,47 @@ export function openDecisionInspector(
           <div class="desc">${escapeHtml(decision.reason ?? '暂无详细评分数据')}</div>
         </div>`;
 
-  const card = document.createElement('div');
-  card.className = 'card';
-  card.innerHTML = `
-    <div class="header">
-      <div class="title-wrap">
-        <span>⚡ 皮卡丘决策账单</span>
-        <span class="verdict ${decision.blocked ? 'blocked' : 'passed'}">${verdictLabel}</span>
+  const wrap = document.createElement('div');
+  wrap.className = 'receipt-wrap';
+  wrap.innerHTML = `
+    <div class="card">
+      <div class="header">
+        <div class="title-wrap">
+          <span class="stamp">${skin.synecdocheSvg}</span>
+          <span>${escapeHtml(skin.copy.receiptTitle)}</span>
+          <span class="verdict ${decision.blocked ? 'blocked' : 'passed'}">${verdictLabel}</span>
+        </div>
+        <button type="button" class="close-btn" data-role="close" title="关闭">×</button>
       </div>
-      <button type="button" class="close-btn" data-role="close" title="关闭">×</button>
-    </div>
 
-    <div class="video-meta">
-      <div class="video-title">${escapeHtml(item.title)}</div>
-      <div class="video-sub">UP主：${escapeHtml(item.author_name || '未知')}${
-        item.zone ? ` · 分区：${escapeHtml(item.zone)}` : ''
-      } · ${escapeHtml(item.item_id)}</div>
-    </div>
+      <div class="video-meta">
+        <div class="video-title">${escapeHtml(item.title)}</div>
+        <div class="video-sub">UP主：${escapeHtml(item.author_name || '未知')}${
+          item.zone ? ` · 分区：${escapeHtml(item.zone)}` : ''
+        } · ${escapeHtml(item.item_id)}</div>
+      </div>
 
-    ${stepsHtml}
+      ${stepsHtml}
+    </div>
+    <svg class="zig" viewBox="0 0 320 10" preserveAspectRatio="none" aria-hidden="true">
+      <path fill="currentColor" d="M0,0 L320,0 L320,10 L310,2 L300,10 L290,2 L280,10 L270,2 L260,10 L250,2 L240,10 L230,2 L220,10 L210,2 L200,10 L190,2 L180,10 L170,2 L160,10 L150,2 L140,10 L130,2 L120,10 L110,2 L100,10 L90,2 L80,10 L70,2 L60,10 L50,2 L40,10 L30,2 L20,10 L10,2 L0,10 Z"/>
+    </svg>
   `;
 
-  shadow.append(style, card);
+  shadow.append(style, wrap);
   document.body.appendChild(host);
 
-  // Position smartly near anchorEl while staying inside the viewport.
   const rect = anchorEl.getBoundingClientRect();
-  const cardW = 340;
-  const cardH = Math.min(460, card.offsetHeight || 380);
-  const left = Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - cardW - 12));
-  const preferBelow = rect.bottom + 8 + cardH <= window.innerHeight - 12;
-  const top = preferBelow
-    ? rect.bottom + 8
-    : Math.max(12, rect.top - cardH - 8);
+  const cardWidth = 336;
+  const cardHeight = Math.min(460, wrap.getBoundingClientRect().height || 380);
+  const left = Math.min(
+    Math.max(12, rect.left + rect.width / 2 - cardWidth / 2),
+    window.innerWidth - cardWidth - 12,
+  );
+  const top =
+    rect.bottom + 10 + cardHeight < window.innerHeight
+      ? rect.bottom + 10
+      : Math.max(12, rect.top - cardHeight - 10);
   host.style.left = `${Math.round(left)}px`;
   host.style.top = `${Math.round(top)}px`;
 
@@ -394,23 +430,22 @@ export function openDecisionInspector(
     closeDecisionInspector();
   });
 
-  const onDocClick = (e: MouseEvent) => {
-    if (e.target === host || host.contains(e.target as Node)) return;
-    closeDecisionInspector();
+  const onOutsideClick = (e: MouseEvent) => {
+    if (!host.contains(e.target as Node)) {
+      closeDecisionInspector();
+    }
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') closeDecisionInspector();
   };
 
-  // Defer attaching outside-click listener so the opening click doesn't immediately close it.
-  const timer = window.setTimeout(() => {
-    document.addEventListener('click', onDocClick, true);
-    document.addEventListener('keydown', onKeyDown);
+  window.setTimeout(() => {
+    document.addEventListener('click', onOutsideClick, true);
+    document.addEventListener('keydown', onKeyDown, true);
   }, 0);
 
   activeCleanup = () => {
-    window.clearTimeout(timer);
-    document.removeEventListener('click', onDocClick, true);
-    document.removeEventListener('keydown', onKeyDown);
+    document.removeEventListener('click', onOutsideClick, true);
+    document.removeEventListener('keydown', onKeyDown, true);
   };
 }

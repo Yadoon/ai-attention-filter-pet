@@ -1,0 +1,638 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AT Pet · 去 AI 味手账 UI & 宠物主题包联动原型</title>
+  <style>
+    :root {
+      --at-bg: #FAF5EB;
+      --at-surface: #FFFDF9;
+      --at-surface-subtle: #F2EAE0;
+      --at-border: #E5D9C3;
+      --at-text: #3A2B20;
+      --at-muted: #8A7563;
+      --at-accent: #B07243;
+      --at-accent-soft: rgba(176, 114, 67, 0.12);
+      --at-positive: #3D8B6E;
+      --at-positive-soft: rgba(61, 139, 110, 0.12);
+      --at-danger: #C45147;
+      --at-danger-soft: rgba(196, 81, 71, 0.12);
+      --at-mask-bg: rgba(250, 245, 235, 0.92);
+      --at-shadow: 0 14px 36px rgba(58, 43, 32, 0.12);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #F4F5F7;
+      color: #222;
+      min-height: 100vh;
+      padding: 24px;
+    }
+
+    .topbar {
+      max-width: 1120px;
+      margin: 0 auto 24px;
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      border-radius: 14px;
+      padding: 14px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .topbar h1 { font-size: 15px; font-weight: 700; color: #1f2937; }
+    .topbar p { font-size: 12px; color: #6b7280; margin-top: 2px; }
+    .pack-switcher { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pack-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      border: 1px solid #d1d5db;
+      background: #fff;
+      color: #374151;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 150ms ease;
+    }
+    .pack-btn.active {
+      border-color: var(--at-accent);
+      background: var(--at-accent-soft);
+      color: var(--at-accent);
+    }
+
+    .stage {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 340px 330px 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+    @media (max-width: 1020px) {
+      .stage { grid-template-columns: 1fr; }
+    }
+
+    .col-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #6b7280;
+      margin-bottom: 10px;
+    }
+
+    /* 1. Drawer (3-Tab Hand-Journal) */
+    .drawer {
+      background: var(--at-bg);
+      color: var(--at-text);
+      border: 1px solid var(--at-border);
+      border-radius: 18px;
+      box-shadow: var(--at-shadow);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: background 220ms ease, color 220ms ease, border-color 220ms ease;
+    }
+    .drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand-stamp {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .stamp-circle {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      background: var(--at-accent-soft);
+      border: 1px solid var(--at-accent);
+      color: var(--at-accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .engine-pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--at-positive-soft);
+      color: var(--at-positive);
+      border: 1px solid currentColor;
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      background: var(--at-surface-subtle);
+      border: 1px solid var(--at-border);
+      border-radius: 11px;
+      padding: 3px;
+      gap: 3px;
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--at-muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 0;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 140ms ease;
+    }
+    .tab-btn.active {
+      background: var(--at-surface);
+      color: var(--at-text);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    }
+
+    .tab-pane { display: none; flex-direction: column; gap: 10px; }
+    .tab-pane.active { display: flex; }
+
+    .paper-card {
+      background: var(--at-surface);
+      border: 1px solid var(--at-border);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      text-align: center;
+    }
+    .stat-num { font-size: 20px; font-weight: 800; color: var(--at-accent); }
+    .stat-num.pos { color: var(--at-positive); }
+    .stat-num.neg { color: var(--at-danger); }
+    .stat-lbl { font-size: 11px; color: var(--at-muted); margin-top: 2px; }
+
+    .sec-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--at-muted);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .toggle-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 0;
+      border-bottom: 1px dashed var(--at-border);
+      font-size: 12px;
+    }
+    .toggle-item:last-child { border-bottom: none; padding-bottom: 0; }
+    .toggle-left { display: inline-flex; align-items: center; gap: 7px; }
+    .toggle-left svg { color: var(--at-accent); flex-shrink: 0; }
+
+    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--at-border);
+      background: var(--at-surface-subtle);
+      color: var(--at-text);
+    }
+    .chip.pos { border-color: var(--at-positive); color: var(--at-positive); background: var(--at-positive-soft); }
+    .chip.danger { border-color: var(--at-danger); color: var(--at-danger); background: var(--at-danger-soft); }
+
+    /* 2. Decision Receipt (精灵护时小票) */
+    .receipt-wrap {
+      filter: drop-shadow(0 12px 24px rgba(58, 43, 32, 0.14));
+    }
+    .receipt {
+      background: var(--at-surface);
+      color: var(--at-text);
+      border: 1px solid var(--at-border);
+      border-bottom: none;
+      border-radius: 14px 14px 0 0;
+      padding: 14px 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .receipt-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 10px;
+      border-bottom: 1.5px dashed var(--at-border);
+    }
+    .receipt-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--at-danger-soft);
+      color: var(--at-danger);
+      border: 1px solid var(--at-danger);
+    }
+    .receipt-meta {
+      background: var(--at-surface-subtle);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .receipt-meta .sub { font-size: 11px; color: var(--at-muted); margin-top: 3px; }
+    .receipt-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, monospace; font-weight: 700; }
+    .bar { height: 5px; border-radius: 999px; background: var(--at-surface-subtle); overflow: hidden; margin-top: 4px; }
+    .bar > i { display: block; height: 100%; border-radius: 999px; }
+    .receipt-foot {
+      margin-top: 4px;
+      padding-top: 10px;
+      border-top: 1.5px dashed var(--at-border);
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .zig { display: block; width: 100%; height: 10px; color: var(--at-surface); }
+
+    /* 3. Card Mask Preview on Simulated Light Bilibili Card */
+    .bili-card-sim {
+      position: relative;
+      width: 100%;
+      max-width: 340px;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #fff;
+      border: 1px solid #e5e7eb;
+    }
+    .bili-thumb {
+      height: 168px;
+      background: linear-gradient(135deg, #fde68a 0%, #fca5a5 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      color: #7c2d12;
+      font-weight: 700;
+    }
+    .bili-info { padding: 10px 12px; font-size: 13px; color: #18191c; }
+    .bili-mask {
+      position: absolute;
+      inset: 0;
+      background: var(--at-mask-bg);
+      backdrop-filter: blur(8px);
+      border: 1.5px solid var(--at-border);
+      border-radius: 12px;
+      color: var(--at-text);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 9px;
+      transition: all 220ms ease;
+    }
+    .mask-watermark {
+      width: 36px;
+      height: 36px;
+      border-radius: 999px;
+      background: var(--at-accent-soft);
+      color: var(--at-accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .mask-title { font-size: 13px; font-weight: 700; }
+    .mask-orig {
+      font-size: 11px;
+      color: var(--at-muted);
+      background: var(--at-surface);
+      border: 1px solid var(--at-border);
+      border-radius: 8px;
+      padding: 5px 9px;
+      max-width: 100%;
+    }
+    .mask-actions { display: flex; gap: 8px; margin-top: 2px; }
+    .btn-ghost {
+      padding: 5px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--at-border);
+      background: var(--at-surface);
+      color: var(--at-text);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-accent {
+      padding: 5px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--at-accent);
+      background: var(--at-accent-soft);
+      color: var(--at-accent);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <h1>AT Pet · 可插拔宠物主题包（PetThemePack）实时视觉原型</h1>
+      <p>点击右侧切换不同精灵主题包，观察抽屉、决策小票、卡片宣纸遮罩与同感借代 SVG 符号的全局联动</p>
+    </div>
+    <div class="pack-switcher" id="packSwitcher"></div>
+  </div>
+
+  <div class="stage">
+    <!-- Column 1: 3-Tab Hand-Journal Drawer -->
+    <div>
+      <div class="col-label">1. 悬浮抽屉 · 精灵手账 3 Tab</div>
+      <div class="drawer">
+        <div class="drawer-head">
+          <div class="brand-stamp">
+            <span class="stamp-circle" data-motif></span>
+            <span id="drawerName">AT Pet · 绒团鸮</span>
+          </div>
+          <span class="engine-pill">WASM 本地引擎</span>
+        </div>
+
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="home">小窝</button>
+          <button class="tab-btn" data-tab="memory">记忆</button>
+          <button class="tab-btn" data-tab="settings">设置</button>
+        </div>
+
+        <div class="tab-pane active" data-pane="home">
+          <div class="paper-card">
+            <div class="stats-row">
+              <div><div class="stat-num">42</div><div class="stat-lbl">今日吃掉</div></div>
+              <div><div class="stat-num neg">55</div><div class="stat-lbl">负样本库</div></div>
+              <div><div class="stat-num pos">6</div><div class="stat-lbl">白库保护</div></div>
+            </div>
+          </div>
+
+          <div class="paper-card">
+            <div class="sec-title"><span>高频守护</span><span>全部本地运行</span></div>
+            <label class="toggle-item">
+              <span class="toggle-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 4v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V7l7-4z"/></svg>
+                清理原生广告与推广楼层
+              </span>
+              <input type="checkbox" checked />
+            </label>
+            <label class="toggle-item">
+              <span class="toggle-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                音轨防洗脑与悬停试听
+              </span>
+              <input type="checkbox" checked />
+            </label>
+            <label class="toggle-item">
+              <span class="toggle-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+                直接移除已吃掉卡片（无留白）
+              </span>
+              <input type="checkbox" />
+            </label>
+          </div>
+        </div>
+
+        <div class="tab-pane" data-pane="memory">
+          <div class="paper-card">
+            <div class="sec-title"><span>v4 记忆体检</span><span style="color:var(--at-positive)">健康</span></div>
+            <div style="font-size:12px;line-height:1.6;color:var(--at-muted)">
+              长期慢记忆 <b style="color:var(--at-text)">18</b> · 短期快记忆 <b style="color:var(--at-text)">34</b> · 软遗忘 <b style="color:var(--at-text)">2</b> · 已退役 <b style="color:var(--at-danger)">1</b>
+            </div>
+          </div>
+          <div class="paper-card">
+            <div class="sec-title"><span>白库保护（点 × 取消）</span></div>
+            <div class="chip-row">
+              <span class="chip pos">【游戏开发】底层渲染复盘 ×</span>
+              <span class="chip pos">伊朗物价实拍 Vlog ×</span>
+            </div>
+          </div>
+          <div class="paper-card">
+            <div class="sec-title"><span>已退役毒样本（CURATOR）</span></div>
+            <div class="chip-row">
+              <span class="chip danger">宽泛标题样本 ↺</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-pane" data-pane="settings">
+          <div class="paper-card">
+            <div class="sec-title"><span>语义拦截阈值（WASM q8）</span><span class="mono" style="color:var(--at-accent)">0.56</span></div>
+            <input type="range" min="0.45" max="0.85" step="0.01" value="0.56" style="width:100%" />
+          </div>
+          <div class="paper-card">
+            <div class="sec-title"><span>创意工坊主题包（预留）</span></div>
+            <div style="font-size:11px;color:var(--at-muted);line-height:1.5">
+              支持导入社区 `PetThemePack` JSON 主题包，自动切换精灵形态、借代符号与手账配色。
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Column 2: Decision Receipt (精灵护时小票) -->
+    <div>
+      <div class="col-label">2. 决策账单 · 精灵护时小票</div>
+      <div class="receipt-wrap">
+        <div class="receipt">
+          <div class="receipt-head">
+            <div class="brand-stamp" style="font-size:13px">
+              <span class="stamp-circle" style="width:24px;height:24px" data-motif></span>
+              <span id="receiptTitle">绒团鸮 · 护时小票</span>
+            </div>
+            <span class="receipt-badge">已挡下</span>
+          </div>
+
+          <div class="receipt-meta">
+            <div style="font-weight:700">震惊！90% 的人都用错了这招 AI 变现秘籍…</div>
+            <div class="sub">UP主：某营销号 · 分区：科技 · BV1Demo001</div>
+          </div>
+
+          <div>
+            <div class="receipt-row"><span>① Top-3 共识负样本</span><span class="mono" style="color:var(--at-danger)">0.612</span></div>
+            <div class="bar"><i style="width:68%;background:var(--at-danger)"></i></div>
+          </div>
+          <div>
+            <div class="receipt-row"><span>② 白库排斥保护</span><span class="mono" style="color:var(--at-positive)">未触发 (0.41)</span></div>
+            <div class="bar"><i style="width:41%;background:var(--at-positive)"></i></div>
+          </div>
+          <div>
+            <div class="receipt-row"><span>③ 同区守卫 + 外显信号</span><span class="mono" style="color:var(--at-accent)">+0.03</span></div>
+          </div>
+
+          <div class="receipt-foot">
+            <span class="mono">0.61 - 0.00 + 0.03 = 0.64</span>
+            <span style="color:var(--at-danger)">&gt; 0.56 拦截</span>
+          </div>
+        </div>
+        <svg class="zig" viewBox="0 0 320 10" preserveAspectRatio="none">
+          <path fill="currentColor" d="M0,0 L320,0 L320,10 L310,2 L300,10 L290,2 L280,10 L270,2 L260,10 L250,2 L240,10 L230,2 L220,10 L210,2 L200,10 L190,2 L180,10 L170,2 L160,10 L150,2 L140,10 L130,2 L120,10 L110,2 L100,10 L90,2 L80,10 L70,2 L60,10 L50,2 L40,10 L30,2 L20,10 L10,2 L0,10 Z"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- Column 3: Soft Paper Card Mask -->
+    <div>
+      <div class="col-label">3. 网页卡片 · 轻磨砂宣纸遮罩</div>
+      <div class="bili-card-sim">
+        <div class="bili-thumb">原 B 站视频封面区域</div>
+        <div class="bili-info">震惊！90% 的人都用错了这招 AI 变现秘籍…</div>
+
+        <div class="bili-mask">
+          <div class="mask-watermark" data-motif></div>
+          <div class="mask-title" id="maskHeadline">绒团鸮帮你挡下了这条噪音</div>
+          <div class="mask-orig">原视频：震惊！90% 的人都用错了这招 AI 变现秘籍…</div>
+          <div style="font-size:11px;color:var(--at-muted);text-decoration:underline dotted;cursor:pointer">
+            语义相似《AI 卖课套路》(0.64) · 点此查小票
+          </div>
+          <div class="mask-actions">
+            <button class="btn-ghost">偷看原卡</button>
+            <button class="btn-accent">误杀纠偏</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PACKS = [
+      {
+        id: 'pikachu',
+        name: '皮卡丘 · NO.025 文具',
+        short: 'NO.025 皮卡丘',
+        maskHeadline: '皮卡丘帮你挡下了这条噪音',
+        receiptTitle: 'NO.025 皮卡丘 · 护时小票',
+        svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 20.5L7.5 17L6 15.5L11 11.5L9 9.5L19 3.5L21 9.5L14 12.5L15.5 14L10 17.5L11 19L5.5 21.5Z"/></svg>',
+        tokens: {
+          '--at-bg': '#FCFBF6', '--at-surface': '#FFFFFF', '--at-surface-subtle': '#F7F3E3',
+          '--at-border': '#EBE3C8', '--at-text': '#2B2823', '--at-muted': '#7B756A',
+          '--at-accent': '#D49617', '--at-accent-soft': 'rgba(244,200,66,0.22)',
+          '--at-positive': '#3E9272', '--at-positive-soft': 'rgba(62,146,114,0.13)',
+          '--at-danger': '#E05244', '--at-danger-soft': 'rgba(224,82,68,0.12)',
+          '--at-mask-bg': 'rgba(252,251,246,0.93)',
+        },
+      },
+      {
+        id: 'owl-base',
+        name: '绒团鸮 · 暖纸手账',
+        short: '绒团鸮',
+        maskHeadline: '绒团鸮帮你挡下了这条噪音',
+        receiptTitle: '绒团鸮 · 护时小票',
+        svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8.5" cy="12" r="3.5"/><circle cx="15.5" cy="12" r="3.5"/><path d="M12 14.5l-1 1.5h2l-1-1.5z"/><path d="M4 9c1.5-3 4.5-4.5 8-4.5S18.5 6 20 9"/></svg>',
+        tokens: {
+          '--at-bg': '#FAF5EB', '--at-surface': '#FFFDF9', '--at-surface-subtle': '#F2EAE0',
+          '--at-border': '#E5D9C3', '--at-text': '#3A2B20', '--at-muted': '#8A7563',
+          '--at-accent': '#B07243', '--at-accent-soft': 'rgba(176,114,67,0.12)',
+          '--at-positive': '#3D8B6E', '--at-positive-soft': 'rgba(61,139,110,0.12)',
+          '--at-danger': '#C45147', '--at-danger-soft': 'rgba(196,81,71,0.12)',
+          '--at-mask-bg': 'rgba(250,245,235,0.92)',
+        },
+      },
+      {
+        id: 'owl-frost',
+        name: '霜眠鸮 · 冰雾静默',
+        short: '霜眠鸮',
+        maskHeadline: '霜眠鸮已为你静音这条干扰',
+        receiptTitle: '霜眠鸮 · 静默小票',
+        svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v18M4.5 7.5l15 9M19.5 7.5l-15 9"/><circle cx="12" cy="12" r="2.5"/></svg>',
+        tokens: {
+          '--at-bg': '#F2F7FA', '--at-surface': '#FFFFFF', '--at-surface-subtle': '#E6F0F6',
+          '--at-border': '#CFDDE8', '--at-text': '#223342', '--at-muted': '#677E91',
+          '--at-accent': '#4B82A8', '--at-accent-soft': 'rgba(75,130,168,0.13)',
+          '--at-positive': '#368773', '--at-positive-soft': 'rgba(54,135,115,0.12)',
+          '--at-danger': '#BF5555', '--at-danger-soft': 'rgba(191,85,85,0.12)',
+          '--at-mask-bg': 'rgba(242,247,250,0.93)',
+        },
+      },
+      {
+        id: 'owl-thunder',
+        name: '雷鸣鸮 · 暖炭电光',
+        short: '雷鸣鸮',
+        maskHeadline: '雷鸣鸮瞬时截住了这条水货',
+        receiptTitle: '雷鸣鸮 · 巡视小票',
+        svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 10l2-5 3 3M18 10l-2-5-3 3"/><circle cx="9" cy="14" r="2"/><circle cx="15" cy="14" r="2"/></svg>',
+        tokens: {
+          '--at-bg': '#1E1B17', '--at-surface': '#28231D', '--at-surface-subtle': '#322C24',
+          '--at-border': '#42392E', '--at-text': '#F4ECE1', '--at-muted': '#A69886',
+          '--at-accent': '#E0A33A', '--at-accent-soft': 'rgba(224,163,58,0.16)',
+          '--at-positive': '#56B08E', '--at-positive-soft': 'rgba(86,176,142,0.15)',
+          '--at-danger': '#E06B60', '--at-danger-soft': 'rgba(224,107,96,0.16)',
+          '--at-mask-bg': 'rgba(30,27,23,0.90)',
+        },
+      },
+      {
+        id: 'owl-stardust',
+        name: '星砂鸮 · 深夜书房',
+        short: '星砂鸮',
+        maskHeadline: '星砂鸮替你留住了这段时间',
+        receiptTitle: '星砂鸮 · 记忆小票',
+        svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 4h10M7 20h10M8 4c0 4 4 6 4 8s-4 4-4 8M16 4c0 4-4 6-4 8s4 4 4 8"/></svg>',
+        tokens: {
+          '--at-bg': '#1C1A22', '--at-surface': '#25222D', '--at-surface-subtle': '#2F2B38',
+          '--at-border': '#413B4F', '--at-text': '#EFEAF6', '--at-muted': '#9F96B0',
+          '--at-accent': '#D6A667', '--at-accent-soft': 'rgba(214,166,103,0.16)',
+          '--at-positive': '#5BB092', '--at-positive-soft': 'rgba(91,176,146,0.15)',
+          '--at-danger': '#DF6E6E', '--at-danger-soft': 'rgba(223,110,110,0.15)',
+          '--at-mask-bg': 'rgba(28,26,34,0.91)',
+        },
+      },
+    ];
+
+    const switcher = document.getElementById('packSwitcher');
+    function applyPack(pack) {
+      for (const [k, v] of Object.entries(pack.tokens)) {
+        document.documentElement.style.setProperty(k, v);
+      }
+      document.querySelectorAll('[data-motif]').forEach((el) => { el.innerHTML = pack.svg; });
+      document.getElementById('drawerName').textContent = `AT Pet · ${pack.short}`;
+      document.getElementById('maskHeadline').textContent = pack.maskHeadline;
+      document.getElementById('receiptTitle').textContent = pack.receiptTitle;
+      switcher.querySelectorAll('.pack-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.id === pack.id);
+      });
+    }
+
+    for (const pack of PACKS) {
+      const btn = document.createElement('button');
+      btn.className = 'pack-btn';
+      btn.dataset.id = pack.id;
+      btn.innerHTML = `${pack.svg}<span>${pack.name}</span>`;
+      btn.addEventListener('click', () => applyPack(pack));
+      switcher.appendChild(btn);
+    }
+    applyPack(PACKS[0]);
+
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.tab-pane').forEach((p) => {
+          p.classList.toggle('active', p.dataset.pane === btn.dataset.tab);
+        });
+      });
+    });
+  </script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 import type { FilterDecision, NormalizedItem } from '@/types/item';
 import { openDecisionInspector } from '@/ui/decision-inspector';
+import { getActivePetSkin } from '@/ui/pet-skins';
 import type { AdapterCallbacks, CardBinding, SiteAdapter } from './base';
 
 const CARD_SELECTORS = [
@@ -145,7 +146,7 @@ export class BilibiliAdapter implements SiteAdapter {
     btn.type = 'button';
     btn.className = FEED_BTN_CLASS;
     btn.textContent = '🐾 投喂';
-    btn.title = '投喂给宠物（吃掉这类内容）';
+    btn.title = '让宠物把这类藏进小窝';
     Object.assign(btn.style, {
       position: 'absolute',
       top: '6px',
@@ -243,6 +244,8 @@ export class BilibiliAdapter implements SiteAdapter {
 
     const isAutoBlocked = decision.layer === 'L2' || decision.reason !== '你手动投喂给了宠物';
     const isCompact = element.offsetHeight > 0 && element.offsetHeight < 130;
+    const skin = getActivePetSkin();
+    const t = skin.uiTokens;
 
     // Preserve card outer box dimensions so Bilibili's grid layout never jumps.
     const mask = document.createElement('div');
@@ -257,27 +260,35 @@ export class BilibiliAdapter implements SiteAdapter {
       flexDirection: 'column',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: isCompact ? '3px' : '8px',
+      gap: isCompact ? '3px' : '7px',
       padding: isCompact ? '6px 8px' : '12px',
       textAlign: 'center',
-      borderRadius: '8px',
-      background: isAutoBlocked
-        ? 'rgba(12, 22, 38, 0.90)'
-        : 'rgba(20, 22, 30, 0.86)',
-      border: isAutoBlocked
-        ? '1.5px solid rgba(56, 189, 248, 0.65)'
-        : '1px solid rgba(148, 163, 184, 0.25)',
-      backdropFilter: 'blur(10px)',
-      color: '#e5e7eb',
+      borderRadius: '10px',
+      background: t.maskBg,
+      border: isAutoBlocked ? `1.5px solid ${t.border}` : `1px solid ${t.border}`,
+      backdropFilter: 'blur(8px)',
+      color: t.text,
       fontSize: isCompact ? '11px' : '12px',
     });
 
+    const watermark = document.createElement('div');
+    watermark.innerHTML = skin.synecdocheSvg;
+    Object.assign(watermark.style, {
+      width: '28px',
+      height: '28px',
+      borderRadius: '999px',
+      background: t.accentSoft,
+      color: t.accent,
+      display: isCompact ? 'none' : 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: '0',
+    });
+
     const label = document.createElement('div');
-    label.textContent = isAutoBlocked
-      ? '✨ 宠物自动帮你吃掉了这条内容'
-      : '🐾 已手动投喂给宠物';
-    label.style.fontWeight = '600';
-    label.style.color = isAutoBlocked ? '#7dd3fc' : '#f1f5f9';
+    label.textContent = isAutoBlocked ? skin.copy.maskHeadline : '已手动投喂给宠物';
+    label.style.fontWeight = '700';
+    label.style.color = t.text;
     if (isCompact) {
       label.style.display = 'none';
     }
@@ -286,11 +297,11 @@ export class BilibiliAdapter implements SiteAdapter {
     const itemPreview = document.createElement('div');
     const authorSuffix = !isCompact && item.author_name ? ` · ${item.author_name}` : '';
     itemPreview.textContent = isCompact
-      ? `${isAutoBlocked ? '✨' : '🐾'} ${item.title}`
+      ? `${item.title}`
       : `原视频：${item.title}${authorSuffix}`;
     Object.assign(itemPreview.style, {
-      color: isCompact ? '#e2e8f0' : '#cbd5e1',
-      fontSize: isCompact ? '11px' : '11px',
+      color: t.muted,
+      fontSize: '11px',
       fontWeight: isCompact ? '600' : '400',
       lineHeight: '1.35',
       maxWidth: '100%',
@@ -298,23 +309,24 @@ export class BilibiliAdapter implements SiteAdapter {
       webkitLineClamp: isCompact ? '1' : '2',
       webkitBoxOrient: 'vertical',
       overflow: 'hidden',
-      background: isCompact ? 'transparent' : 'rgba(255, 255, 255, 0.06)',
+      background: isCompact ? 'transparent' : t.surface,
+      border: isCompact ? 'none' : `1px solid ${t.border}`,
       padding: isCompact ? '0' : '4px 8px',
-      borderRadius: '6px',
+      borderRadius: '7px',
     });
 
     const reason = document.createElement('div');
     reason.textContent = decision.reason ?? '命中过滤规则';
-    reason.title = '点击查看皮卡丘决策账单';
+    reason.title = `点击查看${skin.copy.receiptTitle}`;
     Object.assign(reason.style, {
-      color: '#94a3b8',
+      color: t.muted,
       fontSize: isCompact ? '10px' : '11px',
       maxWidth: '100%',
       whiteSpace: isCompact ? 'nowrap' : 'normal',
       overflow: 'hidden',
       textOverflow: 'ellipsis',
       cursor: 'pointer',
-      textDecoration: 'underline dotted rgba(148, 163, 184, 0.55)',
+      textDecoration: `underline dotted ${t.muted}`,
     });
     reason.addEventListener('click', (e) => {
       e.preventDefault();
@@ -333,70 +345,66 @@ export class BilibiliAdapter implements SiteAdapter {
 
     const peekBtn = document.createElement('button');
     peekBtn.type = 'button';
-    peekBtn.textContent = '👁 偷看原卡';
+    peekBtn.textContent = '翻出来看';
     Object.assign(peekBtn.style, {
-      padding: isCompact ? '2px 7px' : '4px 9px',
-      borderRadius: '6px',
-      border: '1px solid rgba(148, 163, 184, 0.35)',
-      background: 'rgba(15, 23, 42, 0.7)',
-      color: '#e2e8f0',
+      padding: isCompact ? '2px 7px' : '4px 10px',
+      borderRadius: '7px',
+      border: `1px solid ${t.border}`,
+      background: t.surface,
+      color: t.text,
       fontSize: isCompact ? '10px' : '11px',
+      fontWeight: '600',
       cursor: 'pointer',
     });
 
     const spitBtn = document.createElement('button');
     spitBtn.type = 'button';
-    spitBtn.textContent = '误杀纠偏';
-    spitBtn.title = '确认误杀：恢复显示并加入白库，避免同类再被拦截';
+    spitBtn.textContent = '留在首页';
+    spitBtn.title = '留在首页并记住偏好，以后不再帮我藏起同类内容';
     Object.assign(spitBtn.style, {
-      padding: isCompact ? '2px 7px' : '4px 9px',
-      borderRadius: '6px',
-      border: '1px solid rgba(56, 189, 248, 0.45)',
-      background: 'rgba(56, 189, 248, 0.16)',
-      color: '#bae6fd',
+      padding: isCompact ? '2px 7px' : '4px 10px',
+      borderRadius: '7px',
+      border: `1px solid ${t.accent}`,
+      background: t.accentSoft,
+      color: t.accent,
       fontSize: isCompact ? '10px' : '11px',
+      fontWeight: '600',
       cursor: 'pointer',
     });
 
     let peeking = false;
     const applyPeekState = () => {
       if (peeking) {
+        watermark.style.display = 'none';
         label.style.display = 'none';
         itemPreview.style.display = 'none';
         reason.style.display = 'none';
         Object.assign(mask.style, {
           background: 'transparent',
           backdropFilter: 'none',
-          border: '1.5px dashed rgba(250, 204, 21, 0.75)',
+          border: `1.5px dashed ${t.accent}`,
           justifyContent: 'flex-end',
           alignItems: 'flex-end',
           padding: '6px',
           pointerEvents: 'none',
         });
         actions.style.pointerEvents = 'auto';
-        peekBtn.textContent = '🙈 重新盖上';
-        peekBtn.style.background = 'rgba(15, 23, 42, 0.92)';
-        spitBtn.style.background = 'rgba(14, 116, 144, 0.92)';
+        peekBtn.textContent = '放回小窝';
       } else {
+        watermark.style.display = isCompact ? 'none' : 'flex';
         label.style.display = isCompact ? 'none' : '';
         itemPreview.style.display = '-webkit-box';
         reason.style.display = '';
         Object.assign(mask.style, {
-          background: isAutoBlocked
-            ? 'rgba(12, 22, 38, 0.90)'
-            : 'rgba(20, 22, 30, 0.86)',
-          backdropFilter: 'blur(10px)',
-          border: isAutoBlocked
-            ? '1.5px solid rgba(56, 189, 248, 0.65)'
-            : '1px solid rgba(148, 163, 184, 0.25)',
+          background: t.maskBg,
+          backdropFilter: 'blur(8px)',
+          border: isAutoBlocked ? `1.5px solid ${t.border}` : `1px solid ${t.border}`,
           justifyContent: 'center',
           alignItems: 'center',
           padding: isCompact ? '6px 8px' : '12px',
           pointerEvents: 'auto',
         });
-        peekBtn.textContent = '👁 偷看原卡';
-        peekBtn.style.background = 'rgba(15, 23, 42, 0.7)';
-        spitBtn.style.background = 'rgba(56, 189, 248, 0.16)';
+        peekBtn.textContent = '翻出来看';
       }
     };
 
@@ -415,7 +423,7 @@ export class BilibiliAdapter implements SiteAdapter {
     });
 
     actions.append(peekBtn, spitBtn);
-    mask.append(label, itemPreview, reason, actions);
+    mask.append(watermark, label, itemPreview, reason, actions);
     element.appendChild(mask);
   }
 
@@ -552,6 +560,7 @@ export class BilibiliAdapter implements SiteAdapter {
       const feedCards = document.querySelectorAll<HTMLElement>('.bili-video-card');
       for (const card of feedCards) {
         if (card.closest('#biliMainHeader, .bili-header, header')) continue;
+        if (card.dataset.afpAdDismissed === '1') continue;
         if (card.querySelector(`.${MASK_CLASS}`)) continue;
         if (this.getCollapseTarget(card).dataset.afpCollapsed) continue;
         if (card.querySelector('a[href*="/video/BV"]')) continue;
@@ -593,7 +602,9 @@ export class BilibiliAdapter implements SiteAdapter {
         }
         const adTitle =
           card.querySelector<HTMLElement>('.bili-video-card__info--tit')?.textContent?.trim() ??
-          '商业推广广告';
+          '推广内容卡片';
+        const skin = getActivePetSkin();
+        const t = skin.uiTokens;
         const mask = document.createElement('div');
         mask.className = MASK_CLASS;
         mask.dataset.afpAdMask = '1';
@@ -610,24 +621,62 @@ export class BilibiliAdapter implements SiteAdapter {
           gap: '6px',
           padding: '12px',
           textAlign: 'center',
-          borderRadius: '8px',
-          background: 'rgba(15, 23, 42, 0.92)',
-          border: '1px solid rgba(250, 204, 21, 0.45)',
-          backdropFilter: 'blur(10px)',
-          color: '#fde68a',
+          borderRadius: '10px',
+          background: t.maskBg,
+          border: `1px solid ${t.border}`,
+          backdropFilter: 'blur(8px)',
+          WebkitBackdropFilter: 'blur(8px)',
+          color: t.text,
           fontSize: '12px',
           fontWeight: '600',
         });
+        const badge = document.createElement('div');
+        badge.innerHTML = skin.synecdocheSvg;
+        Object.assign(badge.style, {
+          width: '28px',
+          height: '28px',
+          borderRadius: '50%',
+          background: t.surface,
+          border: `1px solid ${t.border}`,
+          display: 'grid',
+          placeItems: 'center',
+          color: t.accent,
+        });
+        const badgeSvg = badge.querySelector('svg');
+        if (badgeSvg) {
+          badgeSvg.setAttribute('width', '15');
+          badgeSvg.setAttribute('height', '15');
+        }
         const heading = document.createElement('div');
-        heading.textContent = '🛡️ 皮卡丘已吃掉这条广告';
+        heading.textContent = skin.copy.adHeadline;
         const sub = document.createElement('div');
         sub.textContent = adTitle.slice(0, 28);
         Object.assign(sub.style, {
-          color: '#94a3b8',
+          color: t.muted,
           fontSize: '11px',
           fontWeight: '400',
         });
-        mask.append(heading, sub);
+        const unfoldBtn = document.createElement('button');
+        unfoldBtn.type = 'button';
+        unfoldBtn.textContent = '翻出来看';
+        Object.assign(unfoldBtn.style, {
+          marginTop: '2px',
+          padding: '3px 10px',
+          borderRadius: '7px',
+          border: `1px solid ${t.border}`,
+          background: t.surface,
+          color: t.text,
+          fontSize: '11px',
+          fontWeight: '600',
+          cursor: 'pointer',
+        });
+        unfoldBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          card.dataset.afpAdDismissed = '1';
+          mask.remove();
+        });
+        mask.append(badge, heading, sub, unfoldBtn);
         card.appendChild(mask);
         hiddenNow += 1;
       }

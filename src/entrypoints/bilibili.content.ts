@@ -202,7 +202,7 @@ export default defineContentScript({
           syncProxyFlags();
           const eatenPromos = adapter.eatAdCards(hideAds, hideFloorCards, removeBlockedCards);
           if (eatenPromos > 0) {
-            pet.triggerEat(eatenPromos, `⚡ 清理推广 +${eatenPromos}`);
+            pet.triggerEat(eatenPromos, `顺手藏进小窝 +${eatenPromos}`);
           }
         }
         if (typeof patch.enableSponsorBlock === 'boolean') {
@@ -234,6 +234,10 @@ export default defineContentScript({
       },
       onSkinChange: (skinId) => {
         void sendMessage({ type: 'UPDATE_CONFIG', patch: { petSkin: skinId } }).catch(() => {});
+        // Live-refresh visible card masks and ad masks so the entire page switches theme immediately.
+        document.querySelectorAll<HTMLElement>('[data-afp-ad-mask="1"]').forEach((m) => m.remove());
+        adapter.eatAdCards(hideAds, hideFloorCards, removeBlockedCards);
+        scheduleRescanVisible(60);
       },
       onSyncNativeDislikeChange: (enabled) => {
         syncNativeDislike = enabled;
@@ -349,7 +353,7 @@ export default defineContentScript({
         return;
       }
       if (data?.source === 'afp-rcmd-filtered' && typeof data.removed === 'number' && data.removed > 0) {
-        pet.triggerEat(data.removed, `⚡ 接口拦截推广 +${data.removed}`);
+        pet.triggerEat(data.removed, `顺手藏进小窝 +${data.removed}`);
         return;
       }
       if (data?.source !== HOOK_SOURCE || !Array.isArray(data.items)) return;
@@ -391,7 +395,7 @@ export default defineContentScript({
           scheduleRescanVisible(200);
           const syncSuffix = syncedNative ? '（已同步 B 站不感兴趣）' : '';
           showUndoToast(
-            `🐾 宠物吃掉了《${item.title.slice(0, 16)}…》${syncSuffix}`,
+            `已帮你把《${item.title.slice(0, 16)}…》藏进小窝${syncSuffix}`,
             () => {
               adapter.restoreCard(element);
               pet.triggerSpit();
@@ -465,7 +469,7 @@ export default defineContentScript({
           }
           if (batchBlocked > 0) {
             totalAutoBlocked += batchBlocked;
-            pet.triggerEat(batchBlocked, `自动吃掉 +${batchBlocked}`);
+            pet.triggerEat(batchBlocked);
           }
         } catch {
           // Fail-Open: keep original cards visible if SW or Offscreen is unavailable.
@@ -488,7 +492,7 @@ export default defineContentScript({
         scanTimer = null;
         const eatenPromos = adapter.eatAdCards(hideAds, hideFloorCards, removeBlockedCards);
         if (eatenPromos > 0) {
-          pet.triggerEat(eatenPromos, `⚡ 清理推广 +${eatenPromos}`);
+          pet.triggerEat(eatenPromos, `顺手藏进小窝 +${eatenPromos}`);
         }
         const bindings = adapter.scanCards(apiCache);
         void processBindings(bindings);
@@ -642,7 +646,7 @@ export default defineContentScript({
             skippedUuids.add(seg.UUID);
             const dur = Math.max(1, Math.round(end - start));
             video.currentTime = end;
-            pet.triggerEat(1, `⚡ 吃掉 ${dur}s 恰饭`);
+            pet.triggerEat(1, `顺手跳过了 ${dur}s 片段`);
             showUndoToast(`⚡ 已自动跳过 ${dur} 秒恰饭片段`, () => {
               video.currentTime = start;
             });
