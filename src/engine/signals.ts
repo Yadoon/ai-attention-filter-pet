@@ -1,4 +1,84 @@
-import type { NormalizedItem } from '@/types/item';
+import type { NormalizedItem, Platform } from '@/types/item';
+import defaultSignalRules from './signal-rules.default.json';
+
+export interface SignalRuleItem {
+  id: string;
+  label: string;
+  pattern: string;
+  delta: number;
+}
+
+export interface PlatformSignalRulePack {
+  titleRules: SignalRuleItem[];
+  authorRules: SignalRuleItem[];
+  minEmojiCount?: number;
+  emojiDelta?: number;
+  minExclamationCount?: number;
+  exclamationDelta?: number;
+  highLikeProtection?: {
+    minLikes: number;
+    delta: number;
+    label: string;
+  };
+  maxPlatformDelta?: number;
+}
+
+export interface SignalRulesPack {
+  schemaVersion: number;
+  updatedAt: string;
+  source?: string;
+  platforms: Partial<Record<Platform, PlatformSignalRulePack>>;
+}
+
+interface CompiledPlatformRules {
+  titleRules: Array<{ label: string; re: RegExp; delta: number }>;
+  authorRules: Array<{ label: string; re: RegExp; delta: number }>;
+  minEmojiCount: number;
+  emojiDelta: number;
+  minExclamationCount: number;
+  exclamationDelta: number;
+  highLikeProtection?: { minLikes: number; delta: number; label: string };
+  maxPlatformDelta: number;
+}
+
+function compileRulesPack(pack: SignalRulesPack): Partial<Record<Platform, CompiledPlatformRules>> {
+  const out: Partial<Record<Platform, CompiledPlatformRules>> = {};
+  for (const [platform, raw] of Object.entries(pack.platforms) as Array<
+    [Platform, PlatformSignalRulePack | undefined]
+  >) {
+    if (!raw) continue;
+    out[platform] = {
+      titleRules: (raw.titleRules ?? []).map((r) => ({
+        label: r.label,
+        re: new RegExp(r.pattern, 'i'),
+        delta: r.delta,
+      })),
+      authorRules: (raw.authorRules ?? []).map((r) => ({
+        label: r.label,
+        re: new RegExp(r.pattern, 'i'),
+        delta: r.delta,
+      })),
+      minEmojiCount: raw.minEmojiCount ?? 99,
+      emojiDelta: raw.emojiDelta ?? 0,
+      minExclamationCount: raw.minExclamationCount ?? 99,
+      exclamationDelta: raw.exclamationDelta ?? 0,
+      highLikeProtection: raw.highLikeProtection,
+      maxPlatformDelta: raw.maxPlatformDelta ?? 0.14,
+    };
+  }
+  return out;
+}
+
+let activeRulesPack: Partial<Record<Platform, CompiledPlatformRules>> = compileRulesPack(
+  defaultSignalRules as SignalRulesPack,
+);
+
+/**
+ * Hot-swap external community/remote signal rules JSON at runtime without rebuilding the extension.
+ */
+export function setActiveSignalRulesPack(pack: SignalRulesPack): void {
+  activeRulesPack = compileRulesPack(pack);
+}
 
 export interface SignalContext {
   authorFeedCount: number;
@@ -85,6 +165,59 @@ export function computeSignalAdjustment(
       delta -= 0.04;
       notes.push('深度长视频(-0.04)');
     }
+  }
+
+  // 5. Decoupled per-platform declarative signal rules (e.g., CHASM-calibrated Xiaohongshu soft-ad pack).
+  const platformRules = activeRulesPack[item.platform];
+  if (platformRules) {
+    let pDelta = 0;
+    let hasCommercialSignal = false;
+    const title = item.title ?? '';
+    const author = item.author_name ?? '';
+
+    for (const rule of platformRules.titleRules) {
+      if (rule.re.test(title)) {
+        pDelta += rule.delta;
+        hasCommercialSignal = true;
+        notes.push(`${rule.label}(+${rule.delta.toFixed(2)})`);
+      }
+    }
+    for (const rule of platformRules.authorRules) {
+      if (author && rule.re.test(author)) {
+        pDelta += rule.delta;
+        hasCommercialSignal = true;
+        notes.push(`${rule.label}(+${rule.delta.toFixed(2)})`);
+      }
+    }
+    if (platformRules.emojiDelta > 0) {
+      const emojis = title.match(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu);
+      if (emojis && emojis.length >= platformRules.minEmojiCount) {
+        pDelta += platformRules.emojiDelta;
+        notes.push(`高密Emoji(+${platformRules.emojiDelta.toFixed(2)})`);
+      }
+    }
+    if (platformRules.exclamationDelta > 0) {
+      const excls = title.match(/[!！‼️]/g);
+      if (excls && excls.length >= platformRules.minExclamationCount) {
+        pDelta += platformRules.exclamationDelta;
+        notes.push(`强情绪标点(+${platformRules.exclamationDelta.toFixed(2)})`);
+      }
+    }
+    if (pDelta > platformRules.maxPlatformDelta) {
+      pDelta = platformRules.maxPlatformDelta;
+    }
+    if (
+      !hasCommercialSignal &&
+      platformRules.highLikeProtection &&
+      typeof likes === 'number' &&
+      likes >= platformRules.highLikeProtection.minLikes
+    ) {
+      pDelta += platformRules.highLikeProtection.delta;
+      notes.push(
+        `${platformRules.highLikeProtection.label}(${platformRules.highLikeProtection.delta.toFixed(2)})`,
+      );
+    }
+    delta += pDelta;
   }
 
   const clamped = Math.max(MIN_DELTA, Math.min(MAX_DELTA, delta));

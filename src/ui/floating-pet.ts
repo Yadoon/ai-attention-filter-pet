@@ -1384,8 +1384,8 @@ export class FloatingPetController {
             <input type="checkbox" ${DEFAULT_FILTER_CONFIG.syncNativeDislike ? 'checked' : ''} data-role="sync-dislike" />
           </label>
 
-          <label class="toggle-row" data-only-platform="bilibili">
-            <span>外显参数融合（点赞率 / 弹幕 / 时长 / 已关注）</span>
+          <label class="toggle-row">
+            <span>外显特征融合（软广话术 / 互动率 / 博主信号）</span>
             <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSignalFusion ? 'checked' : ''} data-role="signal-fusion" />
           </label>
 

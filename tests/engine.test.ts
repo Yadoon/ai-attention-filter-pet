@@ -665,4 +665,39 @@ describe('Cross-platform -0.04 soft decay & platform memory isolation', () => {
     expect(isolated.blocked).toBe(false);
     expect(isolated.score).toBe(0);
   });
+
+  it('applies CHASM-calibrated Xiaohongshu soft-ad signal rules and high-like organic protection', () => {
+    const softAd = computeSignalAdjustment(
+      {
+        platform: 'xiaohongshu',
+        item_id: 'xhs_ad_1',
+        media_type: 'image_text',
+        author_id: 'u1',
+        author_name: '好物严选测评官',
+        title: '墨尔本必去汉堡店‼️巨好吃闭眼入🔥✨',
+        tags: [],
+        metrics: { likes: 12 },
+        fetched_at: Date.now(),
+      },
+      { authorFeedCount: 0, authorPositiveCount: 0 },
+    );
+    expect(softAd.delta).toBeGreaterThanOrEqual(0.12);
+    expect(softAd.notes.length).toBeGreaterThanOrEqual(3);
+
+    const organicPopular = computeSignalAdjustment(
+      {
+        platform: 'xiaohongshu',
+        item_id: 'xhs_org_1',
+        media_type: 'image_text',
+        author_id: 'u2',
+        author_name: '普通路人甲',
+        title: '今天下班路上拍到的晚霞',
+        tags: [],
+        metrics: { likes: 3500 },
+        fetched_at: Date.now(),
+      },
+      { authorFeedCount: 0, authorPositiveCount: 0 },
+    );
+    expect(organicPopular.delta).toBe(-0.05);
+  });
 });

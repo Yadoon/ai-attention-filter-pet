@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-02",
+  "source": "builtin-default (calibrated on CHASM-Covert_Advertisement_on_RedNote)",
+  "platforms": {
+    "xiaohongshu": {
+      "titleRules": [
+        {
+          "id": "xhs-price-hook",
+          "label": "价格/平价种草",
+          "pattern": "(\\d+\\s*[块元w万]|💰|平价|百元|性价比|便宜|免费领)",
+          "delta": 0.05
+        },
+        {
+          "id": "xhs-guide-hook",
+          "label": "测评/攻略/合集",
+          "pattern": "(攻略|测评|推荐|必去|指南|合集|盘点|排行|保姆级|干货)",
+          "delta": 0.04
+        },
+        {
+          "id": "xhs-hype-words",
+          "label": "强种草话术",
+          "pattern": "(巨好吃|闭眼入|宝藏|按头安利|安利|绝绝子|封神|神器|必看|亲测|实测|平替|回购|种草|听劝|避坑|后悔没早买|智商税)",
+          "delta": 0.04
+        },
+        {
+          "id": "xhs-cta-hook",
+          "label": "导流/同款钩子",
+          "pattern": "(扣1|置顶|求链接|同款|终于找到了)",
+          "delta": 0.04
+        }
+      ],
+      "authorRules": [
+        {
+          "id": "xhs-commercial-author",
+          "label": "商业博主后缀",
+          "pattern": "(官方|旗舰|严选|好物|测评|攻略|推荐官|选品|工作室|品牌|买手|旗舰店)",
+          "delta": 0.04
+        }
+      ],
+      "minEmojiCount": 2,
+      "emojiDelta": 0.04,
+      "minExclamationCount": 2,
+      "exclamationDelta": 0.04,
+      "highLikeProtection": {
+        "minLikes": 2000,
+        "delta": -0.05,
+        "label": "高赞素人保护"
+      },
+      "maxPlatformDelta": 0.14
+    }
+  }
+}
