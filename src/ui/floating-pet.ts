@@ -77,7 +77,11 @@ const STYLES = `
 
   /* Expandable Hand-Journal Drawer */
   .drawer {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 12px);
     width: 326px;
+    max-width: calc(100vw - 24px);
     max-height: min(76vh, 620px);
     overflow-y: auto;
     border-radius: 18px;
@@ -93,8 +97,100 @@ const STYLES = `
     animation: drawerIn 160ms ease-out;
   }
 
+  .wrap.anchor-left .drawer {
+    left: 0;
+    right: auto;
+    transform-origin: bottom left;
+  }
+
+  .wrap.anchor-top .drawer {
+    top: calc(100% + 12px);
+    bottom: auto;
+    transform-origin: top right;
+  }
+
+  .wrap.anchor-left.anchor-top .drawer {
+    transform-origin: top left;
+  }
+
   .drawer.open {
     display: flex;
+  }
+
+  /* Quick hover dock right beside the pet for 1-click BGM capture */
+  .pet-quick-dock {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 4px);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 7px;
+    border-radius: 999px;
+    background: var(--at-bg, #FAF5EB);
+    border: 1px solid var(--at-border, #E5D9C3);
+    box-shadow: 0 8px 22px rgba(58, 43, 32, 0.18);
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(4px) scale(0.96);
+    transition: opacity 160ms ease, transform 160ms ease;
+    z-index: 3;
+  }
+
+  .wrap.anchor-left .pet-quick-dock {
+    left: 0;
+    right: auto;
+  }
+
+  .wrap.anchor-top .pet-quick-dock {
+    top: calc(100% + 4px);
+    bottom: auto;
+  }
+
+  .wrap:hover .pet-quick-dock,
+  .pet-quick-dock.busy,
+  .pet-quick-dock.flash {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
+  }
+
+  .drawer.open ~ .pet-quick-dock {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  .pet-dock-btn {
+    border: 1px solid var(--at-border, #E5D9C3);
+    background: var(--at-surface, #FFFDF8);
+    color: var(--at-text, #3A2B20);
+    border-radius: 999px;
+    padding: 4px 9px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    line-height: 1.2;
+    transition: transform 120ms ease, background 120ms ease;
+  }
+
+  .pet-dock-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+
+  .pet-dock-btn.danger {
+    border-color: var(--at-danger, #C25343);
+    color: var(--at-danger, #C25343);
+  }
+
+  .pet-dock-btn.accent {
+    border-color: var(--at-accent, #C27B3A);
+    color: var(--at-accent, #C27B3A);
+  }
+
+  .pet-dock-btn:disabled {
+    opacity: 0.65;
+    cursor: wait;
   }
 
   .drawer[data-platform="xiaohongshu"] [data-only-platform="bilibili"],
@@ -1135,9 +1231,15 @@ export class FloatingPetController {
   private posListEl: HTMLDivElement | null = null;
   private bgmListEl: HTMLDivElement | null = null;
   private bgmMsgEl: HTMLDivElement | null = null;
+  private bgmQuickMsgEl: HTMLDivElement | null = null;
   private audioDiagEl: HTMLDivElement | null = null;
   private bgmCaptureBtn: HTMLButtonElement | null = null;
   private bgmPenaltyBtn: HTMLButtonElement | null = null;
+  private bgmQuickBlockBtn: HTMLButtonElement | null = null;
+  private bgmQuickPenaltyBtn: HTMLButtonElement | null = null;
+  private petQuickDockEl: HTMLDivElement | null = null;
+  private petDockBlockBtn: HTMLButtonElement | null = null;
+  private petDockPenaltyBtn: HTMLButtonElement | null = null;
   private ruleInputEl: HTMLInputElement | null = null;
   private syncDislikeInput: HTMLInputElement | null = null;
   private hideAdsInput: HTMLInputElement | null = null;
@@ -1248,6 +1350,18 @@ export class FloatingPetController {
             <span>音轨防洗脑守卫（鼓点 / 循环 / 滥用BGM）</span>
             <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableAudioStyleGuard ? 'checked' : ''} data-role="audio-guard" />
           </label>
+
+          <div class="slider-box" style="padding:8px 10px">
+            <div class="section-title" style="margin-bottom:6px">
+              <span>收录当前视频 BGM 到音轨库</span>
+              <span style="font-weight:400;font-size:10px">采样 4 秒</span>
+            </div>
+            <div class="backup-row">
+              <button type="button" class="backup-btn" data-role="bgm-quick-block" style="border-color:var(--at-danger);color:var(--at-danger)" title="下次听到这段音乐直接判定厌恶">硬拉黑（4秒）</button>
+              <button type="button" class="backup-btn" data-role="bgm-quick-penalty" style="border-color:var(--at-accent);color:var(--at-accent)" title="标记为高频滥用曲，结合标题或强鼓点触发">滥用降权（4秒）</button>
+            </div>
+            <div class="backup-msg" data-role="bgm-quick-msg"></div>
+          </div>
 
           <label class="toggle-row" data-only-platform="bilibili">
             <span>悬停卡片静默试听预警</span>
@@ -1422,6 +1536,11 @@ export class FloatingPetController {
         </div>
       </div>
 
+      <div class="pet-quick-dock" data-role="pet-quick-dock">
+        <button type="button" class="pet-dock-btn danger" data-role="pet-dock-block" title="采集当前视频 4 秒 BGM 并硬拉黑进音轨模型">🎵 拉黑BGM</button>
+        <button type="button" class="pet-dock-btn accent" data-role="pet-dock-penalty" title="采集当前视频 4 秒 BGM 标记为滥用降权">🏷 降权</button>
+      </div>
+
       <button type="button" class="pet-btn" title="点击展开面板，按住可拖动桌宠">
         ${this.activeSkin.renderVisual('idle')}
         <span class="counter-pill" data-role="counter">0</span>
@@ -1484,9 +1603,15 @@ export class FloatingPetController {
     this.posListEl = shadow.querySelector('[data-role="pos-list"]');
     this.bgmListEl = shadow.querySelector('[data-role="bgm-list"]');
     this.bgmMsgEl = shadow.querySelector('[data-role="bgm-msg"]');
+    this.bgmQuickMsgEl = shadow.querySelector('[data-role="bgm-quick-msg"]');
     this.audioDiagEl = shadow.querySelector('[data-role="audio-diag"]');
     this.bgmCaptureBtn = shadow.querySelector('[data-role="bgm-capture-btn"]');
     this.bgmPenaltyBtn = shadow.querySelector('[data-role="bgm-penalty-btn"]');
+    this.bgmQuickBlockBtn = shadow.querySelector('[data-role="bgm-quick-block"]');
+    this.bgmQuickPenaltyBtn = shadow.querySelector('[data-role="bgm-quick-penalty"]');
+    this.petQuickDockEl = shadow.querySelector('[data-role="pet-quick-dock"]');
+    this.petDockBlockBtn = shadow.querySelector('[data-role="pet-dock-block"]');
+    this.petDockPenaltyBtn = shadow.querySelector('[data-role="pet-dock-penalty"]');
     this.ruleInputEl = shadow.querySelector('[data-role="rule-input"]');
     this.syncDislikeInput = shadow.querySelector('[data-role="sync-dislike"]');
     this.hideAdsInput = shadow.querySelector('[data-role="hide-ads"]');
@@ -1548,32 +1673,77 @@ export class FloatingPetController {
       void this.options.onRemoveBgm(id);
     });
 
-    const runBgmCapture = (severity: 'block' | 'penalty') => {
-      if (this.bgmCaptureBtn?.disabled || this.bgmPenaltyBtn?.disabled) return;
-      if (this.bgmCaptureBtn) this.bgmCaptureBtn.disabled = true;
-      if (this.bgmPenaltyBtn) this.bgmPenaltyBtn.disabled = true;
-      if (this.bgmMsgEl) {
-        this.bgmMsgEl.classList.remove('error');
-        this.bgmMsgEl.textContent = '正在聆听当前视频音轨 0%…';
+    const bgmButtons = () =>
+      [
+        this.bgmCaptureBtn,
+        this.bgmPenaltyBtn,
+        this.bgmQuickBlockBtn,
+        this.bgmQuickPenaltyBtn,
+        this.petDockBlockBtn,
+        this.petDockPenaltyBtn,
+      ].filter((b): b is HTMLButtonElement => Boolean(b));
+
+    const setBgmStatusMsg = (text: string, isError = false) => {
+      for (const el of [this.bgmMsgEl, this.bgmQuickMsgEl]) {
+        if (!el) continue;
+        el.classList.toggle('error', isError);
+        el.textContent = text;
       }
+    };
+
+    const runBgmCapture = (severity: 'block' | 'penalty') => {
+      const btns = bgmButtons();
+      if (btns.some((b) => b.disabled)) return;
+      for (const b of btns) b.disabled = true;
+      this.petQuickDockEl?.classList.add('busy');
+      if (this.petDockBlockBtn) {
+        this.petDockBlockBtn.textContent = severity === 'block' ? '听歌中 0%' : '🎵 拉黑BGM';
+      }
+      if (this.petDockPenaltyBtn) {
+        this.petDockPenaltyBtn.textContent = severity === 'penalty' ? '听歌中 0%' : '🏷 降权';
+      }
+      setBgmStatusMsg('正在聆听当前视频音轨 0%…', false);
       void this.options
         .onCaptureBgm(severity, (pct) => {
-          if (this.bgmMsgEl) this.bgmMsgEl.textContent = `正在聆听当前视频音轨 ${pct}%…`;
-        })
-        .then((res) => {
-          if (this.bgmMsgEl) {
-            this.bgmMsgEl.classList.toggle('error', !res.ok);
-            this.bgmMsgEl.textContent = res.message;
+          setBgmStatusMsg(`正在聆听当前视频音轨 ${pct}%…`, false);
+          if (severity === 'block' && this.petDockBlockBtn) {
+            this.petDockBlockBtn.textContent = `听歌中 ${pct}%`;
+          } else if (severity === 'penalty' && this.petDockPenaltyBtn) {
+            this.petDockPenaltyBtn.textContent = `听歌中 ${pct}%`;
           }
         })
+        .then((res) => {
+          setBgmStatusMsg(res.message, !res.ok);
+          const targetDockBtn =
+            severity === 'block' ? this.petDockBlockBtn : this.petDockPenaltyBtn;
+          if (targetDockBtn) {
+            targetDockBtn.textContent = res.ok ? '✓ 已收录' : '× 采集失败';
+          }
+          this.petQuickDockEl?.classList.add('flash');
+          window.setTimeout(() => {
+            this.petQuickDockEl?.classList.remove('flash');
+            if (this.petDockBlockBtn) this.petDockBlockBtn.textContent = '🎵 拉黑BGM';
+            if (this.petDockPenaltyBtn) this.petDockPenaltyBtn.textContent = '🏷 降权';
+          }, 2200);
+        })
         .finally(() => {
-          if (this.bgmCaptureBtn) this.bgmCaptureBtn.disabled = false;
-          if (this.bgmPenaltyBtn) this.bgmPenaltyBtn.disabled = false;
+          this.petQuickDockEl?.classList.remove('busy');
+          for (const b of btns) b.disabled = false;
         });
     };
 
     this.bgmCaptureBtn?.addEventListener('click', () => runBgmCapture('block'));
     this.bgmPenaltyBtn?.addEventListener('click', () => runBgmCapture('penalty'));
+    this.bgmQuickBlockBtn?.addEventListener('click', () => runBgmCapture('block'));
+    this.bgmQuickPenaltyBtn?.addEventListener('click', () => runBgmCapture('penalty'));
+    this.petDockBlockBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      runBgmCapture('block');
+    });
+    this.petDockPenaltyBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      runBgmCapture('penalty');
+    });
 
     this.syncDislikeInput?.addEventListener('change', () => {
       if (!this.syncDislikeInput) return;
@@ -1643,6 +1813,7 @@ export class FloatingPetController {
         this.suppressNextClick = false;
         return;
       }
+      this.updateAnchorSide();
       this.isOpen = !this.isOpen;
       this.drawerEl?.classList.toggle('open', this.isOpen);
       if (this.isOpen) {
@@ -1878,10 +2049,22 @@ export class FloatingPetController {
         }
         this.triggerPetHappy(950);
       }
+      this.updateAnchorSide();
     };
 
     btn.addEventListener('pointerup', finishDrag);
     btn.addEventListener('pointercancel', finishDrag);
+    window.addEventListener('resize', () => this.updateAnchorSide(), { passive: true });
+    this.updateAnchorSide();
+  }
+
+  private updateAnchorSide(): void {
+    if (!this.wrapEl || !this.host) return;
+    const rect = this.host.getBoundingClientRect();
+    const nearLeft = rect.left < 360;
+    const nearTop = rect.top < 420;
+    this.wrapEl.classList.toggle('anchor-left', nearLeft);
+    this.wrapEl.classList.toggle('anchor-top', nearTop);
   }
 
   /**

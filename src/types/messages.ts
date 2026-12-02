@@ -46,7 +46,8 @@ export type ExtensionMessage =
     }
   | { type: 'REMOVE_BGM_FINGERPRINT'; id: string }
   | { type: 'MATCH_BGM_FINGERPRINT'; embedding: number[]; pcmInt16?: number[] }
-  | { type: 'GET_SPONSOR_SEGMENTS'; bvid: string };
+  | { type: 'GET_SPONSOR_SEGMENTS'; bvid: string }
+  | { type: 'FETCH_MEDIA_RANGE'; url: string; maxBytes?: number };
 
 export interface BgmFingerprintSummary {
   id: string;
@@ -185,4 +186,11 @@ export type MatchBgmResponse = {
 export type SponsorSegmentsResponse = {
   ok: boolean;
   segments: SponsorSegment[];
+};
+
+export type FetchMediaRangeResponse = {
+  ok: boolean;
+  base64?: string;
+  contentType?: string;
+  error?: string;
 };

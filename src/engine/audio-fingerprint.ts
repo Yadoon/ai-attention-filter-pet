@@ -397,26 +397,246 @@ export function matchBgmFingerprint(
 
 interface AttachedAudioTap {
   ctx: AudioContext;
-  source: MediaElementAudioSourceNode;
+  source: AudioNode;
   analyser: AnalyserNode;
+  mode: 'stream' | 'element';
+  stream?: MediaStream;
 }
 
 const videoTapMap = new WeakMap<HTMLVideoElement, AttachedAudioTap>();
 
+/**
+ * Recursively discover all <video> elements in the document and any open Shadow Roots
+ * (needed for Douyin's xgplayer / custom shadow-DOM video wrappers).
+ */
+export function findAllVideos(root: Document | ShadowRoot = document): HTMLVideoElement[] {
+  const results: HTMLVideoElement[] = [];
+  const seen = new Set<HTMLVideoElement>();
+  const visitedRoots = new Set<Document | ShadowRoot>();
+
+  const walk = (node: Document | ShadowRoot, depth: number) => {
+    if (depth > 6 || visitedRoots.has(node)) return;
+    visitedRoots.add(node);
+    const videos = node.querySelectorAll<HTMLVideoElement>('video');
+    for (const v of videos) {
+      if (!seen.has(v)) {
+        seen.add(v);
+        results.push(v);
+      }
+    }
+    const all = node.querySelectorAll('*');
+    for (const el of all) {
+      if (el.shadowRoot) {
+        walk(el.shadowRoot, depth + 1);
+      }
+    }
+  };
+
+  walk(root, 0);
+  return results;
+}
+
+/**
+ * Pick the most relevant active <video> on the page: prefers visible, unmuted,
+ * currently playing videos over offscreen preloaded feed elements.
+ */
+export function findActivePlayingVideo(): HTMLVideoElement | null {
+  const videos = findAllVideos();
+  if (videos.length === 0) return null;
+
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+
+  let best: HTMLVideoElement | null = null;
+  let bestScore = -1;
+
+  for (const v of videos) {
+    const rect = v.getBoundingClientRect();
+    const overlapW = Math.max(0, Math.min(rect.right, vw) - Math.max(rect.left, 0));
+    const overlapH = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, 0));
+    const visibleArea = overlapW * overlapH;
+    const isVisible = rect.width >= 80 && rect.height >= 80 && visibleArea > 0;
+    const isPlaying = !v.paused && !v.ended && v.readyState >= 2;
+    const isAudible = !v.muted && v.volume > 0;
+
+    let score = 0;
+    if (isPlaying) score += 1000;
+    if (isVisible) score += 500;
+    if (isAudible) score += 200;
+    if (v.currentSrc || v.src) score += 50;
+    score += Math.min(300, visibleArea / 4000);
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = v;
+    }
+  }
+
+  return best;
+}
+
+function extractCandidateMediaUrl(video: HTMLVideoElement): string | null {
+  const candidates: string[] = [];
+  if (video.currentSrc) candidates.push(video.currentSrc);
+  if (video.src) candidates.push(video.src);
+  const sources = video.querySelectorAll<HTMLSourceElement>('source[src]');
+  for (const s of sources) {
+    if (s.src) candidates.push(s.src);
+  }
+  for (const url of candidates) {
+    if (url.startsWith('https://') || url.startsWith('http://')) {
+      return url;
+    }
+  }
+  return null;
+}
+
+function base64ToArrayBuffer(b64: string): ArrayBuffer {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+async function fetchMediaRangeViaExtension(
+  url: string,
+  maxBytes = 983_040,
+): Promise<ArrayBuffer | null> {
+  const rt = (
+    globalThis as unknown as {
+      chrome?: {
+        runtime?: {
+          sendMessage?: (
+            msg: unknown,
+            cb: (res: { ok?: boolean; base64?: string } | undefined) => void,
+          ) => void;
+          lastError?: unknown;
+        };
+      };
+    }
+  ).chrome?.runtime;
+  if (!rt || typeof rt.sendMessage !== 'function') return null;
+
+  return new Promise<ArrayBuffer | null>((resolve) => {
+    try {
+      rt.sendMessage?.({ type: 'FETCH_MEDIA_RANGE', url, maxBytes }, (res) => {
+        if (rt.lastError || !res?.ok || !res.base64) {
+          resolve(null);
+          return;
+        }
+        try {
+          resolve(base64ToArrayBuffer(res.base64));
+        } catch {
+          resolve(null);
+        }
+      });
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * CORS-immune fallback: fetch the first ~960KB of a direct https:// video URL via
+ * the extension background service worker (which holds CDN host_permissions),
+ * decode its audio track offline, and run the exact same DSP + CLAP analysis.
+ */
+async function captureMediaUrlRangeSample(
+  url: string,
+  capturePcm = false,
+  onProgress?: (pct: number) => void,
+): Promise<CapturedAudioSample | null> {
+  onProgress?.(35);
+  const buf = await fetchMediaRangeViaExtension(url, 983_040);
+  if (!buf || buf.byteLength < 1024) return null;
+
+  onProgress?.(70);
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+
+  const ctx = new AudioCtx();
+  try {
+    const decoded = await ctx.decodeAudioData(buf.slice(0));
+    const ch0 = decoded.getChannelData(0);
+    let mono: Float32Array;
+    if (decoded.numberOfChannels > 1) {
+      const ch1 = decoded.getChannelData(1);
+      mono = new Float32Array(ch0.length);
+      for (let i = 0; i < ch0.length; i++) {
+        mono[i] = 0.5 * (ch0[i] + ch1[i]);
+      }
+    } else {
+      mono = ch0;
+    }
+    onProgress?.(95);
+    const sample = analyzeDecodedPcm(mono, decoded.sampleRate, capturePcm);
+    if (sample) onProgress?.(100);
+    return sample;
+  } catch {
+    return null;
+  } finally {
+    await ctx.close().catch(() => {});
+  }
+}
+
 function getOrCreateAudioTap(video: HTMLVideoElement): AttachedAudioTap | null {
   const existing = videoTapMap.get(video);
   if (existing) {
-    if (existing.ctx.state === 'suspended') {
-      void existing.ctx.resume();
+    const streamDead =
+      existing.mode === 'stream' &&
+      (!existing.stream ||
+        existing.stream.getAudioTracks().length === 0 ||
+        existing.stream.getAudioTracks().every((t) => t.readyState === 'ended'));
+    if (!streamDead) {
+      if (existing.ctx.state === 'suspended') {
+        void existing.ctx.resume();
+      }
+      return existing;
     }
-    return existing;
+    try {
+      existing.source.disconnect();
+      void existing.ctx.close();
+    } catch {
+      // Ignore cleanup errors.
+    }
+    videoTapMap.delete(video);
+  }
+
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+
+  // Prefer captureStream() first: it never conflicts with players (like Douyin's xgplayer)
+  // that already created a MediaElementAudioSourceNode, and never mutes the <video> element.
+  try {
+    const capFn =
+      (video as unknown as { captureStream?: () => MediaStream }).captureStream ??
+      (video as unknown as { mozCaptureStream?: () => MediaStream }).mozCaptureStream;
+    if (typeof capFn === 'function') {
+      const stream = capFn.call(video);
+      if (stream && stream.getAudioTracks().length > 0) {
+        const ctx = new AudioCtx();
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 2048;
+        analyser.smoothingTimeConstant = 0.5;
+        // Do NOT connect analyser -> ctx.destination for MediaStreamSource (avoids audio echo).
+        source.connect(analyser);
+        const tap: AttachedAudioTap = { ctx, source, analyser, mode: 'stream', stream };
+        videoTapMap.set(video, tap);
+        return tap;
+      }
+    }
+  } catch {
+    // Fall through to MediaElementAudioSourceNode.
   }
 
   try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return null;
     const ctx = new AudioCtx();
     const source = ctx.createMediaElementSource(video);
     const analyser = ctx.createAnalyser();
@@ -424,7 +644,7 @@ function getOrCreateAudioTap(video: HTMLVideoElement): AttachedAudioTap | null {
     analyser.smoothingTimeConstant = 0.5;
     source.connect(analyser);
     analyser.connect(ctx.destination);
-    const tap = { ctx, source, analyser };
+    const tap: AttachedAudioTap = { ctx, source, analyser, mode: 'element' };
     videoTapMap.set(video, tap);
     return tap;
   } catch {
@@ -434,7 +654,8 @@ function getOrCreateAudioTap(video: HTMLVideoElement): AttachedAudioTap | null {
 
 /**
  * Sample live FFT frames (and optionally 3s of 48kHz mono PCM for CLAP) from a playing
- * Bilibili <video> element without interrupting playback or making network requests.
+ * <video> element without interrupting playback. Automatically falls back to extension
+ * Range-fetch offline decoding when cross-origin CDN <video> elements output CORS silence.
  */
 export async function captureVideoAudioSample(
   video: HTMLVideoElement,
@@ -442,8 +663,21 @@ export async function captureVideoAudioSample(
   onProgress?: (pct: number) => void,
   capturePcm = false,
 ): Promise<CapturedAudioSample | null> {
+  const directUrl = extractCandidateMediaUrl(video);
+
+  // If the video is muted (e.g. autoplay muted) and has a direct https:// URL,
+  // skip live silence and decode directly via the extension background Range fetch.
+  if ((video.muted || video.volume === 0) && directUrl) {
+    return captureMediaUrlRangeSample(directUrl, capturePcm, onProgress);
+  }
+
   const tap = getOrCreateAudioTap(video);
-  if (!tap) return null;
+  if (!tap) {
+    if (directUrl) {
+      return captureMediaUrlRangeSample(directUrl, capturePcm, onProgress);
+    }
+    return null;
+  }
   if (tap.ctx.state === 'suspended') {
     await tap.ctx.resume().catch(() => {});
   }
@@ -483,6 +717,8 @@ export async function captureVideoAudioSample(
   const totalSteps = Math.max(10, Math.floor(durationMs / sampleIntervalMs));
   const frames: Float32Array[] = [];
   const binCount = tap.analyser.frequencyBinCount;
+  let maxFiniteDb = -Infinity;
+  let corsSilenceDetected = false;
 
   try {
     for (let step = 0; step < totalSteps; step++) {
@@ -490,7 +726,20 @@ export async function captureVideoAudioSample(
       if (!video.paused && !video.ended) {
         const buf = new Float32Array(binCount);
         tap.analyser.getFloatFrequencyData(buf);
+        for (let i = 0; i < buf.length; i++) {
+          if (Number.isFinite(buf[i]) && buf[i] > maxFiniteDb) {
+            maxFiniteDb = buf[i];
+          }
+        }
         frames.push(buf);
+
+        // Early CORS-silence detection: after ~800ms (10 frames) of active playback,
+        // if Web Audio is still outputting pure -Infinity / <= -98dB zeros and we have
+        // a direct https:// URL, abort the silent loop and use background Range decode.
+        if (frames.length === 10 && maxFiniteDb <= -98 && directUrl) {
+          corsSilenceDetected = true;
+          break;
+        }
       }
       onProgress?.(Math.min(100, Math.round(((step + 1) / totalSteps) * 100)));
     }
@@ -506,11 +755,26 @@ export async function captureVideoAudioSample(
     }
   }
 
-  if (frames.length < 12) return null;
+  if (corsSilenceDetected && directUrl) {
+    return captureMediaUrlRangeSample(directUrl, capturePcm, onProgress);
+  }
+
+  if (frames.length < 12) {
+    if (directUrl) {
+      return captureMediaUrlRangeSample(directUrl, capturePcm, onProgress);
+    }
+    return null;
+  }
+
   const fingerprint = computeBgmFingerprint(frames, tap.ctx.sampleRate, tap.analyser.fftSize);
   let normSq = 0;
   for (let i = 0; i < fingerprint.length; i++) normSq += fingerprint[i] * fingerprint[i];
-  if (normSq <= 0.01) return null;
+  if (normSq <= 0.01) {
+    if (directUrl) {
+      return captureMediaUrlRangeSample(directUrl, capturePcm, onProgress);
+    }
+    return null;
+  }
 
   const style = analyzeAudioStyle(frames, tap.ctx.sampleRate, tap.analyser.fftSize);
 

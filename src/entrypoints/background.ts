@@ -12,9 +12,87 @@ import {
 } from '@/storage/sync-codec';
 import type {
   ExtensionMessage,
+  FetchMediaRangeResponse,
   SponsorSegmentsResponse,
   SyncNowResponse,
 } from '@/types/messages';
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
+  }
+  return btoa(parts.join(''));
+}
+
+async function fetchMediaRangeAsBase64(
+  url: string,
+  maxBytes = 983_040,
+): Promise<FetchMediaRangeResponse> {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return { ok: false, error: 'unsupported-protocol' };
+    }
+    const capped = Math.max(65_536, Math.min(2_097_152, Math.floor(maxBytes)));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const res = await fetch(url, {
+        headers: { Range: `bytes=0-${capped - 1}` },
+        credentials: 'omit',
+        signal: controller.signal,
+      });
+      if (!res.ok && res.status !== 206) {
+        return { ok: false, error: `http-${res.status}` };
+      }
+      const contentType = res.headers.get('content-type') ?? '';
+      let merged: Uint8Array;
+      if (res.body && typeof res.body.getReader === 'function') {
+        const reader = res.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        while (total < capped) {
+          const { done, value } = await reader.read();
+          if (done || !value) break;
+          const remaining = capped - total;
+          const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+          chunks.push(slice);
+          total += slice.byteLength;
+          if (total >= capped) {
+            await reader.cancel().catch(() => {});
+            break;
+          }
+        }
+        merged = new Uint8Array(total);
+        let offset = 0;
+        for (const c of chunks) {
+          merged.set(c, offset);
+          offset += c.byteLength;
+        }
+      } else {
+        const buf = await res.arrayBuffer();
+        merged = new Uint8Array(buf.byteLength > capped ? buf.slice(0, capped) : buf);
+      }
+      if (merged.byteLength < 1024) {
+        return { ok: false, error: 'too-small' };
+      }
+      return {
+        ok: true,
+        base64: uint8ToBase64(merged),
+        contentType,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'fetch-failed',
+    };
+  }
+}
 
 const OFFSCREEN_URL = '/offscreen.html';
 let creatingOffscreen: Promise<void> | null = null;
@@ -188,6 +266,14 @@ export default defineBackground(() => {
       (async () => {
         const segments = await fetchSponsorSegments(message.bvid);
         const res: SponsorSegmentsResponse = { ok: true, segments };
+        sendResponse(res);
+      })();
+      return true;
+    }
+
+    if (message?.type === 'FETCH_MEDIA_RANGE') {
+      (async () => {
+        const res = await fetchMediaRangeAsBase64(message.url, message.maxBytes);
         sendResponse(res);
       })();
       return true;

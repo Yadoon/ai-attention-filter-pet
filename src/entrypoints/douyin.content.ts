@@ -1,6 +1,10 @@
 import { DouyinAdapter } from '@/adapters/douyin';
 import type { AdapterCallbacks, CardBinding } from '@/adapters/base';
-import { captureVideoAudioSample } from '@/engine/audio-fingerprint';
+import {
+  captureVideoAudioSample,
+  findActivePlayingVideo,
+  findAllVideos,
+} from '@/engine/audio-fingerprint';
 import { isClickbaitTitle } from '@/engine/l1-rules';
 import type { NormalizedItem } from '@/types/item';
 import type {
@@ -269,13 +273,16 @@ export default defineContentScript({
         scheduleRescanVisible(60);
       },
       onCaptureBgm: async (severity, onProgress) => {
-        const videos = Array.from(document.querySelectorAll<HTMLVideoElement>('video'));
-        const activeVideo =
-          videos.find((v) => !v.paused && !v.ended && v.readyState >= 2) ?? videos[0];
+        const activeVideo = findActivePlayingVideo();
         if (!activeVideo) {
-          return { ok: false, message: '未检测到正在播放的视频，请先点开任意抖音视频' };
+          return { ok: false, message: '未检测到视频播放器，请先点开任意抖音视频' };
         }
-        if (activeVideo.paused || activeVideo.ended) {
+        const hasHttpUrl =
+          activeVideo.currentSrc.startsWith('http://') ||
+          activeVideo.currentSrc.startsWith('https://') ||
+          activeVideo.src.startsWith('http://') ||
+          activeVideo.src.startsWith('https://');
+        if ((activeVideo.paused || activeVideo.ended) && !hasHttpUrl) {
           return { ok: false, message: '请先播放视频（需有声音），再点采集' };
         }
         pet.setListening(true);
@@ -286,7 +293,10 @@ export default defineContentScript({
           },
         );
         if (!sample) {
-          return { ok: false, message: '采集失败：请确保视频正在有声播放（未静音）' };
+          return {
+            ok: false,
+            message: '采集失败：请取消静音并确保视频正在播放（若刚更新插件请先刷新页面）',
+          };
         }
         const label =
           document
@@ -457,12 +467,17 @@ export default defineContentScript({
       }
     };
 
+    const failedAttempts = new WeakMap<HTMLVideoElement, Map<string, number>>();
+
     const runDouyinVideoBgmCheck = async (video: HTMLVideoElement) => {
       if (!enableAudioStyleGuard && savedBgmCount === 0) return;
-      if (bgmCheckInFlight || video.paused || video.ended || video.muted) return;
+      if (bgmCheckInFlight || video.paused || video.ended) return;
       const srcKey = video.currentSrc || video.src || 'dy-video';
+      const hasHttpUrl = srcKey.startsWith('http://') || srcKey.startsWith('https://');
+      if (video.muted && !hasHttpUrl) return;
       if (checkedVideoSrc.get(video) === srcKey) return;
-      checkedVideoSrc.set(video, srcKey);
+      const attemptsMap = failedAttempts.get(video) ?? new Map<string, number>();
+      if ((attemptsMap.get(srcKey) ?? 0) >= 2) return;
       bgmCheckInFlight = true;
 
       try {
@@ -477,7 +492,13 @@ export default defineContentScript({
             pet.setListening(false);
           },
         );
-        if (!sample) return;
+        if (!sample) {
+          attemptsMap.set(srcKey, (attemptsMap.get(srcKey) ?? 0) + 1);
+          failedAttempts.set(video, attemptsMap);
+          pet.setAudioDiagnostic('[抖音视频] 暂未采集到有效音轨（请确认取消静音或刷新页面）', false);
+          return;
+        }
+        checkedVideoSrc.set(video, srcKey);
 
         const diagBase = `[抖音视频] 鼓点:${sample.style.bassBeatScore.toFixed(2)} 循环:${sample.style.loopScore.toFixed(2)}${sample.style.isLikelySpeechOnly ? ' (人声)' : ''}`;
         if (enableAudioStyleGuard && sample.style.hardDisgust) {
@@ -518,12 +539,17 @@ export default defineContentScript({
     };
 
     const scanPlayingVideos = () => {
-      const videos = document.querySelectorAll<HTMLVideoElement>('video');
+      const videos = findAllVideos();
       for (const video of videos) {
         if (!video.dataset.afpBgmBound) {
           video.dataset.afpBgmBound = '1';
-          video.addEventListener('playing', () => {
+          const trigger = () => {
             void runDouyinVideoBgmCheck(video);
+          };
+          video.addEventListener('playing', trigger);
+          video.addEventListener('loadeddata', trigger);
+          video.addEventListener('volumechange', () => {
+            if (!video.muted && video.volume > 0) trigger();
           });
         }
         if (!video.paused && !video.ended && video.readyState >= 2) {
