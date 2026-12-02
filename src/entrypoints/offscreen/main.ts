@@ -280,6 +280,9 @@ function buildItemUrl(platform: 'bilibili' | 'xiaohongshu' | 'douyin', itemId: s
   if (platform === 'bilibili' && /^BV[0-9A-Za-z]+$/.test(itemId)) {
     return `https://www.bilibili.com/video/${itemId}`;
   }
+  if (platform === 'xiaohongshu' && /^[0-9a-fA-F]{16,32}$/.test(itemId)) {
+    return `https://www.xiaohongshu.com/explore/${itemId}`;
+  }
   return undefined;
 }
 
@@ -576,6 +579,7 @@ async function loadStateFromDb(): Promise<void> {
   cachedAnchors = vectors.map((v) => ({
     id: v.id,
     itemId: v.itemId,
+    platform: v.platform,
     polarity: v.polarity,
     embedding: new Float32Array(v.embedding),
     embedder: v.embedder ?? 'neural',
@@ -778,6 +782,15 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
         }
       }
 
+      // If this exact item was previously whitelisted ("留在首页"), clear its positive anchor
+      // so the user's new explicit "藏进小窝" action wins cleanly.
+      const oldPosId = `pos:${item.platform}:${item.item_id}`;
+      const existingPos = await db.vectors.get(oldPosId);
+      if (existingPos) {
+        await db.vectors.delete(oldPosId);
+        recordTombstone('v', oldPosId, now);
+      }
+
       // Always embed using active provider (neural when ready, offline ngram otherwise).
       const activeProvider = getActiveProvider();
       try {
@@ -844,6 +857,14 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
             lastHitAt: now,
           });
         }
+      }
+
+      // If this exact item was previously manually stashed ("藏进小窝"), clear its exact negative anchor.
+      const oldNegId = `neg:${item.platform}:${item.item_id}`;
+      const existingExactNeg = await db.vectors.get(oldNegId);
+      if (existingExactNeg) {
+        await db.vectors.delete(oldNegId);
+        recordTombstone('v', oldNegId, now);
       }
 
       const activeProvider = getActiveProvider();

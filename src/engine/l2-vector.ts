@@ -1,4 +1,4 @@
-import type { FilterConfig, FilterDecision, NormalizedItem } from '@/types/item';
+import type { FilterConfig, FilterDecision, NormalizedItem, Platform } from '@/types/item';
 import type { SignalAdjustment } from './signals';
 
 export type EmbedderMode = 'neural' | 'ngram';
@@ -6,6 +6,7 @@ export type EmbedderMode = 'neural' | 'ngram';
 export interface AnchorVector {
   id: string;
   itemId?: string;
+  platform?: Platform;
   polarity: 'negative' | 'positive';
   embedding: Float32Array;
   embedder?: EmbedderMode;
@@ -33,6 +34,7 @@ export interface InferenceProvider {
 const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 export const SOFT_FORGET_MS = 45 * 24 * 60 * 60 * 1000;
 export const CURATOR_EVICT_WEIGHT = 0.35;
+export const CROSS_PLATFORM_PENALTY = -0.04;
 
 /**
  * CURATOR net-value weight update when a negative anchor contributes to a user-spit false positive.
@@ -119,6 +121,7 @@ export function scoreAgainstAnchors(
   signal?: SignalAdjustment,
   itemTitle?: string,
   itemZone?: string,
+  itemPlatform?: Platform,
 ): FilterDecision {
   const activeNeg: Array<{ score: number; id: string; title?: string }> = [];
   let maxPosScore = 0;
@@ -127,6 +130,15 @@ export function scoreAgainstAnchors(
   const normalizedItemTitle = itemTitle?.trim();
 
   for (const anchor of anchors) {
+    if (
+      config.isolatePlatformMemory &&
+      itemPlatform &&
+      anchor.platform &&
+      anchor.platform !== itemPlatform
+    ) {
+      continue;
+    }
+
     const anchorTitle = anchor.text?.split(' | ')[0]?.trim();
     if (anchor.polarity === 'positive') {
       if (anchor.itemId && anchor.itemId === itemId) {
@@ -161,7 +173,12 @@ export function scoreAgainstAnchors(
       if (mode === 'neural' && itemZone && anchor.zone) {
         zoneAdj = itemZone === anchor.zone ? 0.03 : -0.06;
       }
-      const effective = (sim + zoneAdj) * anchor.weight * computeTimeDecay(anchor.lastHitAt, now);
+      const platformAdj =
+        itemPlatform && anchor.platform && anchor.platform !== itemPlatform
+          ? CROSS_PLATFORM_PENALTY
+          : 0;
+      const effective =
+        (sim + zoneAdj + platformAdj) * anchor.weight * computeTimeDecay(anchor.lastHitAt, now);
       if (effective > 0) {
         activeNeg.push({ score: effective, id: anchor.id, title: anchorTitle });
       }

@@ -137,6 +137,7 @@ export async function evaluateBatch(
             signal,
             item.title,
             item.zone,
+            item.platform,
           );
           decisionMap.set(item.item_id, decision);
         }

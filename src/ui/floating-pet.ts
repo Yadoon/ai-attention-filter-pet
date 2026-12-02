@@ -1,4 +1,4 @@
-import { DEFAULT_FILTER_CONFIG, type FilterConfig } from '@/types/item';
+import { DEFAULT_FILTER_CONFIG, type FilterConfig, type Platform } from '@/types/item';
 import type {
   ExportDataResponse,
   ImportDataResponse,
@@ -27,6 +27,7 @@ import {
 } from '@/ui/pet-skins';
 
 export interface FloatingPetOptions {
+  platform?: Platform;
   onConfigPatch: (patch: Partial<FilterConfig>, rescan?: boolean) => void;
   onSkinChange: (skinId: PetSkinId) => void;
   onSyncNativeDislikeChange: (enabled: boolean) => void;
@@ -94,6 +95,10 @@ const STYLES = `
 
   .drawer.open {
     display: flex;
+  }
+
+  .drawer[data-platform="xiaohongshu"] [data-only-platform="bilibili"] {
+    display: none !important;
   }
 
   @keyframes drawerIn {
@@ -1144,6 +1149,7 @@ export class FloatingPetController {
   private hoverAudioInput: HTMLInputElement | null = null;
   private clapStatusEl: HTMLSpanElement | null = null;
   private debugModeInput: HTMLInputElement | null = null;
+  private isolatePlatformInput: HTMLInputElement | null = null;
   private backupMsgEl: HTMLDivElement | null = null;
   private importInputEl: HTMLInputElement | null = null;
 
@@ -1181,7 +1187,7 @@ export class FloatingPetController {
     const wrap = document.createElement('div');
     wrap.className = 'wrap';
     wrap.innerHTML = `
-      <div class="drawer" role="dialog" aria-label="AT Pet 护时手账">
+      <div class="drawer" role="dialog" aria-label="AT Pet 护时手账" data-platform="${this.options.platform ?? 'bilibili'}">
         <div class="drawer-header">
           <div class="brand-stamp">
             <span class="stamp-circle" data-role="stamp">${this.activeSkin.synecdocheSvg}</span>
@@ -1227,12 +1233,12 @@ export class FloatingPetController {
             <div class="evo-grid" data-role="evo-grid"></div>
           </div>
 
-          <label class="toggle-row">
+          <label class="toggle-row" data-only-platform="bilibili">
             <span>顺手藏起推广卡片</span>
             <input type="checkbox" ${DEFAULT_FILTER_CONFIG.hideAds ? 'checked' : ''} data-role="hide-ads" />
           </label>
 
-          <label class="toggle-row">
+          <label class="toggle-row" data-only-platform="bilibili">
             <span>顺手藏起直播 / 番剧 / 课堂 / 游戏卡片</span>
             <input type="checkbox" ${DEFAULT_FILTER_CONFIG.hideFloorCards ? 'checked' : ''} data-role="hide-floor" />
           </label>
@@ -1242,12 +1248,12 @@ export class FloatingPetController {
             <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableAudioStyleGuard ? 'checked' : ''} data-role="audio-guard" />
           </label>
 
-          <label class="toggle-row">
+          <label class="toggle-row" data-only-platform="bilibili">
             <span>悬停卡片静默试听预警</span>
             <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableHoverAudioPreview ? 'checked' : ''} data-role="hover-audio" />
           </label>
 
-          <label class="toggle-row">
+          <label class="toggle-row" data-only-platform="bilibili">
             <span>直接收走已藏卡片（无遮罩补位）</span>
             <input type="checkbox" ${DEFAULT_FILTER_CONFIG.removeBlockedCards ? 'checked' : ''} data-role="remove-blocked" />
           </label>
@@ -1373,19 +1379,24 @@ export class FloatingPetController {
             <input type="range" min="0.45" max="0.90" step="0.01" value="${DEFAULT_FILTER_CONFIG.positiveMinSim}" data-role="pos-min" />
           </div>
 
-          <label class="toggle-row">
+          <label class="toggle-row" data-only-platform="bilibili">
             <span>投喂时同步点 B 站「不感兴趣」</span>
             <input type="checkbox" ${DEFAULT_FILTER_CONFIG.syncNativeDislike ? 'checked' : ''} data-role="sync-dislike" />
           </label>
 
-          <label class="toggle-row">
+          <label class="toggle-row" data-only-platform="bilibili">
             <span>外显参数融合（点赞率 / 弹幕 / 时长 / 已关注）</span>
             <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSignalFusion ? 'checked' : ''} data-role="signal-fusion" />
           </label>
 
-          <label class="toggle-row">
+          <label class="toggle-row" data-only-platform="bilibili">
             <span>自动跳过恰饭片段（SponsorBlock）</span>
             <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSponsorBlock ? 'checked' : ''} data-role="sponsor-block" />
+          </label>
+
+          <label class="toggle-row">
+            <span>各平台独立记忆（关闭则跨平台 -0.04 柔和共享）</span>
+            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.isolatePlatformMemory ? 'checked' : ''} data-role="isolate-platform" />
           </label>
 
           <label class="toggle-row">
@@ -1487,6 +1498,7 @@ export class FloatingPetController {
     this.hoverAudioInput = shadow.querySelector('[data-role="hover-audio"]');
     this.clapStatusEl = shadow.querySelector('[data-role="clap-status"]');
     this.debugModeInput = shadow.querySelector('[data-role="debug-mode"]');
+    this.isolatePlatformInput = shadow.querySelector('[data-role="isolate-platform"]');
     this.backupMsgEl = shadow.querySelector('[data-role="backup-msg"]');
     this.importInputEl = shadow.querySelector('[data-role="import-file"]');
 
@@ -1615,6 +1627,14 @@ export class FloatingPetController {
     this.debugModeInput?.addEventListener('change', () => {
       if (!this.debugModeInput) return;
       this.options.onConfigPatch({ debugMode: this.debugModeInput.checked }, true);
+    });
+
+    this.isolatePlatformInput?.addEventListener('change', () => {
+      if (!this.isolatePlatformInput) return;
+      this.options.onConfigPatch(
+        { isolatePlatformMemory: this.isolatePlatformInput.checked },
+        true,
+      );
     });
 
     this.petBtnEl?.addEventListener('click', () => {
@@ -2386,6 +2406,11 @@ export class FloatingPetController {
     if (this.debugModeInput) {
       this.debugModeInput.checked =
         status.config.debugMode ?? DEFAULT_FILTER_CONFIG.debugMode;
+    }
+
+    if (this.isolatePlatformInput) {
+      this.isolatePlatformInput.checked =
+        status.config.isolatePlatformMemory ?? DEFAULT_FILTER_CONFIG.isolatePlatformMemory ?? false;
     }
 
     if (this.rulesListEl) {

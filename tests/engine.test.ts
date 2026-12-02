@@ -588,3 +588,81 @@ describe('Bilibili SponsorBlock helper', () => {
     expect(segments[1].actionType).toBe('full');
   });
 });
+
+describe('Cross-platform -0.04 soft decay & platform memory isolation', () => {
+  it('applies -0.04 soft penalty across platforms while keeping high-confidence blocks active', () => {
+    const now = Date.now();
+    const anchorVec = l2Normalize(new Float32Array([1, 0, 0]));
+    const anchors: AnchorVector[] = [
+      {
+        id: 'neg:bilibili:BV1x',
+        platform: 'bilibili',
+        polarity: 'negative',
+        embedding: anchorVec,
+        text: '旅游攻略避坑',
+        weight: 1,
+        lastHitAt: now,
+      },
+    ];
+    // Borderline vector with cosine ~0.58 against [1, 0, 0]
+    const borderline = l2Normalize(new Float32Array([0.58, Math.sqrt(1 - 0.58 * 0.58), 0]));
+    const samePlatform = scoreAgainstAnchors(
+      'BV2',
+      borderline,
+      anchors,
+      { ...DEFAULT_FILTER_CONFIG, l2Threshold: 0.56, isolatePlatformMemory: false },
+      now,
+      'neural',
+      undefined,
+      '九江旅游攻略',
+      undefined,
+      'bilibili',
+    );
+    const crossPlatform = scoreAgainstAnchors(
+      'xhs1',
+      borderline,
+      anchors,
+      { ...DEFAULT_FILTER_CONFIG, l2Threshold: 0.56, isolatePlatformMemory: false },
+      now,
+      'neural',
+      undefined,
+      '九江旅游攻略',
+      undefined,
+      'xiaohongshu',
+    );
+    expect(samePlatform.blocked).toBe(true);
+    expect(crossPlatform.blocked).toBe(false);
+    expect(samePlatform.score - crossPlatform.score).toBeCloseTo(0.04, 2);
+  });
+
+  it('completely isolates cross-platform anchors when isolatePlatformMemory is true', () => {
+    const now = Date.now();
+    const anchorVec = l2Normalize(new Float32Array([1, 0, 0]));
+    const anchors: AnchorVector[] = [
+      {
+        id: 'neg:bilibili:BV1x',
+        platform: 'bilibili',
+        polarity: 'negative',
+        embedding: anchorVec,
+        text: 'AI 卖课焦虑',
+        weight: 1,
+        lastHitAt: now,
+      },
+    ];
+    const identical = l2Normalize(new Float32Array([1, 0, 0]));
+    const isolated = scoreAgainstAnchors(
+      'xhs2',
+      identical,
+      anchors,
+      { ...DEFAULT_FILTER_CONFIG, l2Threshold: 0.56, isolatePlatformMemory: true },
+      now,
+      'neural',
+      undefined,
+      'AI 卖课焦虑',
+      undefined,
+      'xiaohongshu',
+    );
+    expect(isolated.blocked).toBe(false);
+    expect(isolated.score).toBe(0);
+  });
+});

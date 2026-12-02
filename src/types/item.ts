@@ -102,6 +102,8 @@ export interface FilterConfig {
   enableHoverAudioPreview: boolean;
   /** Collapse/hide eaten cards (AI-blocked & ads) from DOM instead of showing overlay masks. Default false. */
   removeBlockedCards: boolean;
+  /** Isolate semantic memory strictly per platform; when false (default), cross-platform anchors apply a -0.04 soft decay. */
+  isolatePlatformMemory?: boolean;
 }
 
 export const DEFAULT_FILTER_CONFIG: FilterConfig = {
@@ -121,4 +123,5 @@ export const DEFAULT_FILTER_CONFIG: FilterConfig = {
   enableAudioClap: false,
   enableHoverAudioPreview: true,
   removeBlockedCards: false,
+  isolatePlatformMemory: false,
 };
