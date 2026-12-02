@@ -2,7 +2,7 @@
 
 - **Dataset**: `Jingyi77/CHASM-Covert_Advertisement_on_RedNote` (NeurIPS 2025, MIT License)
 - **Split Used**: `Validation` (`499` real RedNote posts: `57` covert ads [`11.4%`] + `442` organic posts [`88.6%`])
-- **Script**: [scripts/bench-xhs-softad.mjs](../../scripts/bench-xhs-softad.mjs) (1-command reproducible via `pnpm bench:xhs` — auto-downloads MIT-licensed CHASM Validation shards from Hugging Face / hf-mirror into `.cache/chasm/val.jsonl`)
+- **Script**: [scripts/bench-xhs-softad.mjs](../../scripts/bench-xhs-softad.mjs) (1-command reproducible via `pnpm bench:xhs-softad` — auto-downloads MIT-licensed CHASM Validation shards from Hugging Face / hf-mirror into `.cache/chasm/val.jsonl`)
 - **Rules Pack**: [src/engine/signal-rules.default.json](../../src/engine/signal-rules.default.json)
 
 ## 1. Title-Only Feature Lift Analysis (0ms Explore Waterfall)

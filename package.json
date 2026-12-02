@@ -14,8 +14,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "bench": "node scripts/bench-memory.mjs",
-    "bench:xhs": "node scripts/bench-xhs-softad.mjs",
+    "bench:memory": "node scripts/bench-memory.mjs",
+    "bench:xhs-softad": "node scripts/bench-xhs-softad.mjs",
+    "bench:all": "pnpm bench:memory && pnpm bench:xhs-softad",
     "postinstall": "node scripts/copy-ort.mjs && wxt prepare"
   },
   "dependencies": {
