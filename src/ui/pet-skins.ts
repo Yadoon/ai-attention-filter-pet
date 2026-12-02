@@ -1,4 +1,21 @@
-export type PetMood = 'idle' | 'eating' | 'spitting' | 'listening' | 'disgusted';
+export type PetMood =
+  | 'idle'
+  | 'curious'
+  | 'happy'
+  | 'turn'
+  | 'sleeping'
+  | 'eating'
+  | 'spitting'
+  | 'listening'
+  | 'disgusted';
+
+export interface PetPoseSet {
+  idle: string;
+  curious?: string;
+  happy?: string;
+  turn?: string;
+  sleeping?: string;
+}
 
 export type PetSkinId =
   | 'owl-warm'
@@ -22,6 +39,8 @@ export type PetSkinId =
   | 'classic';
 
 export type PetLayoutMode = 'mascot' | 'orb';
+
+export type PetMotionStyle = 'bouncy' | 'floaty' | 'calm';
 
 export interface PetSkinTheme {
   orbBackground: string;
@@ -69,14 +88,27 @@ export interface PetSkin {
   name: string;
   school: string;
   layout: PetLayoutMode;
+  /** Lightweight O(1) idle personality rhythm shared across all skins. */
+  motionStyle?: PetMotionStyle;
   badgeIcon: string;
   eatPrefix: string;
   /** 16x16 unified 1.8px stroke synecdoche SVG motif for stamps, watermarks, and receipts. */
   synecdocheSvg: string;
   copy: PetThemeCopy;
+  /** Optional multi-pose signature sprite sheet slots (idle / curious / happy / turn / sleeping). */
+  poses?: PetPoseSet;
   uiTokens: PetUiTokens;
   theme: PetSkinTheme;
   renderVisual: (mood: PetMood, className?: string) => string;
+}
+
+export function preloadSkinPoses(skin: PetSkin): void {
+  if (typeof Image === 'undefined' || !skin.poses) return;
+  const urls = Object.values(skin.poses).filter((u): u is string => Boolean(u));
+  for (const path of urls) {
+    const img = new Image();
+    img.src = getAssetUrl(path);
+  }
 }
 
 export const DEFAULT_PET_SKIN_ID: PetSkinId = 'owl-warm';
@@ -126,13 +158,30 @@ function getAssetUrl(path: string): string {
   return path;
 }
 
+function resolvePosePath(assetOrPoses: string | PetPoseSet, mood: PetMood): string {
+  if (typeof assetOrPoses === 'string') return assetOrPoses;
+  if (mood === 'curious' || mood === 'listening') {
+    return assetOrPoses.curious ?? assetOrPoses.idle;
+  }
+  if (mood === 'happy' || mood === 'eating') {
+    return assetOrPoses.happy ?? assetOrPoses.idle;
+  }
+  if (mood === 'turn' || mood === 'spitting') {
+    return assetOrPoses.turn ?? assetOrPoses.idle;
+  }
+  if (mood === 'sleeping') {
+    return assetOrPoses.sleeping ?? assetOrPoses.idle;
+  }
+  return assetOrPoses.idle;
+}
+
 function renderSpriteVisual(
-  assetPath: string,
+  assetOrPoses: string | PetPoseSet,
   alt: string,
   mood: PetMood,
   className = 'pet-face',
 ): string {
-  const src = getAssetUrl(assetPath);
+  const src = getAssetUrl(resolvePosePath(assetOrPoses, mood));
   let overlay = '';
 
   if (mood === 'eating') {
@@ -141,6 +190,16 @@ function renderSpriteVisual(
       <path d="M88 40 L78 35 L82 45 L73 41" stroke="#FACC15" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
       <circle cx="20" cy="24" r="3" fill="#FEF08A"/>
       <circle cx="82" cy="22" r="2.5" fill="#FEF08A"/>
+    </svg>`;
+  } else if (mood === 'happy') {
+    overlay = `<svg class="mood-svg mood-svg-happy" viewBox="0 0 100 100" fill="none">
+      <path class="heart-1" d="M78 24c0-3.2 4.2-4.6 6-1.5 1.8-3.1 6-1.7 6 1.5 0 3.6-6 7-6 7s-6-3.4-6-7z" fill="#F28B82"/>
+      <path class="heart-2" d="M16 28c0-2.2 2.8-3.2 4-1 1.2-2.2 4-1.2 4 1 0 2.5-4 4.8-4 4.8s-4-2.3-4-4.8z" fill="#F6B26B"/>
+    </svg>`;
+  } else if (mood === 'sleeping') {
+    overlay = `<svg class="mood-svg mood-svg-sleep" viewBox="0 0 100 100" fill="none">
+      <path class="zzz-1" d="M72 24h9l-9 9h9" stroke="#94A3B8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <path class="zzz-2" d="M83 12h7l-7 7h7" stroke="#CBD5E1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>`;
   } else if (mood === 'spitting') {
     overlay = `<svg class="mood-svg mood-svg-spit" viewBox="0 0 100 100" fill="none">
@@ -249,6 +308,12 @@ export const PET_SKINS: PetSkin[] = [
       adHeadline: '绒团鸮顺手藏进了小窝',
       receiptTitle: '绒团鸮 · 小窝藏品条',
     },
+    poses: {
+      idle: '/pets/owl-warm-idle.png',
+      curious: '/pets/owl-warm-curious.png',
+      happy: '/pets/owl-warm-happy.png',
+      turn: '/pets/owl-warm-turn.png',
+    },
     uiTokens: {
       mode: 'light',
       bg: '#FAF5EB',
@@ -267,13 +332,25 @@ export const PET_SKINS: PetSkin[] = [
       shadow: '0 16px 38px rgba(58, 43, 32, 0.16)',
     },
     theme: makeMascotTheme('#B07243', '#FAF5EB', '#3A2B20'),
-    renderVisual: (mood, cls) => renderSpriteVisual('/pets/owl-warm.png', '绒团鸮', mood, cls),
+    renderVisual: (mood, cls) =>
+      renderSpriteVisual(
+        {
+          idle: '/pets/owl-warm-idle.png',
+          curious: '/pets/owl-warm-curious.png',
+          happy: '/pets/owl-warm-happy.png',
+          turn: '/pets/owl-warm-turn.png',
+        },
+        '绒团鸮',
+        mood,
+        cls,
+      ),
   },
   {
     id: 'owl-stardust',
     name: '星砂鸮',
     school: 'ecological-synesthesia',
     layout: 'mascot',
+    motionStyle: 'floaty',
     badgeIcon: '✨',
     eatPrefix: '收进星窝',
     synecdocheSvg:
@@ -309,6 +386,7 @@ export const PET_SKINS: PetSkin[] = [
     name: '梦绒鸮',
     school: 'ecological-synesthesia',
     layout: 'mascot',
+    motionStyle: 'floaty',
     badgeIcon: '🌙',
     eatPrefix: '轻藏梦窝',
     synecdocheSvg:
@@ -379,6 +457,7 @@ export const PET_SKINS: PetSkin[] = [
     name: '霜眠鸮',
     school: 'ecological-synesthesia',
     layout: 'mascot',
+    motionStyle: 'calm',
     badgeIcon: '❄',
     eatPrefix: '轻埋雪窝',
     synecdocheSvg:
@@ -449,6 +528,7 @@ export const PET_SKINS: PetSkin[] = [
     name: '墨镜鸮',
     school: 'ecological-synesthesia',
     layout: 'mascot',
+    motionStyle: 'calm',
     badgeIcon: '👓',
     eatPrefix: '归档小窝',
     synecdocheSvg:
@@ -555,6 +635,7 @@ export const PET_SKINS: PetSkin[] = [
     name: '棉羽雪鸮',
     school: 'ecological-synesthesia',
     layout: 'mascot',
+    motionStyle: 'floaty',
     badgeIcon: '☁️',
     eatPrefix: '轻藏云窝',
     synecdocheSvg:
@@ -662,6 +743,7 @@ export const PET_SKINS: PetSkin[] = [
     name: '荷舟貘',
     school: 'ecological-synesthesia',
     layout: 'mascot',
+    motionStyle: 'floaty',
     badgeIcon: '🍃',
     eatPrefix: '载回荷窝',
     synecdocheSvg:
@@ -699,6 +781,7 @@ export const PET_SKINS: PetSkin[] = [
     name: '静叶豚',
     school: 'ecological-synesthesia',
     layout: 'mascot',
+    motionStyle: 'calm',
     badgeIcon: '🎧',
     eatPrefix: '淡定藏窝',
     synecdocheSvg:
@@ -805,6 +888,7 @@ export const PET_SKINS: PetSkin[] = [
     name: '云朵沙漏',
     school: 'ecological-synesthesia',
     layout: 'mascot',
+    motionStyle: 'floaty',
     badgeIcon: '🍀',
     eatPrefix: '飘藏小窝',
     synecdocheSvg:

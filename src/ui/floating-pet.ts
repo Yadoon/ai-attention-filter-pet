@@ -11,6 +11,7 @@ import {
   PET_SKINS,
   applySkinUiTokens,
   getPetSkin,
+  preloadSkinPoses,
   setActivePetSkinId,
   type PetMood,
   type PetSkin,
@@ -528,6 +529,99 @@ const STYLES = `
     filter: drop-shadow(0 0 12px rgba(100, 116, 139, 0.75)) saturate(0.45) hue-rotate(-16deg) brightness(0.92);
   }
 
+  .pet-btn.layout-mascot.motion-floaty {
+    animation: mascotFloaty 3.2s ease-in-out infinite;
+  }
+
+  .pet-btn.layout-mascot.motion-calm {
+    animation: mascotCalm 4.6s ease-in-out infinite;
+  }
+
+  .pet-btn.curious {
+    animation: mascotCurious 360ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  }
+
+  .pet-btn.happy {
+    animation: mascotHappy 620ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .pet-btn.turn {
+    animation: mascotTurn 420ms cubic-bezier(0.34, 1.4, 0.64, 1);
+  }
+
+  .pet-btn.sleeping {
+    animation: mascotSleep 3.4s ease-in-out infinite;
+    filter: brightness(0.96);
+  }
+
+  .pet-btn.dragging {
+    animation: none !important;
+    transform: rotate(var(--drag-tilt, 0deg)) scale(1.06) !important;
+    transition: transform 80ms ease-out;
+  }
+
+  @keyframes mascotFloaty {
+    0%, 100% { transform: translateY(0) rotate(-1deg); }
+    50% { transform: translateY(-6px) rotate(1.5deg); }
+  }
+
+  @keyframes mascotCalm {
+    0%, 100% { transform: scale(1, 1); }
+    50% { transform: scale(1.02, 0.985); }
+  }
+
+  @keyframes mascotCurious {
+    0% { transform: scale(0.96, 1.04) rotate(0deg); }
+    60% { transform: translateY(-3px) scale(1.04, 0.98) rotate(-5deg); }
+    100% { transform: translateY(-2px) scale(1.02, 1.02) rotate(-3deg); }
+  }
+
+  @keyframes mascotHappy {
+    0% { transform: scale(1, 1); }
+    24% { transform: translateY(3px) scale(1.12, 0.88); }
+    52% { transform: translateY(-10px) scale(0.95, 1.08); }
+    78% { transform: translateY(1px) scale(1.04, 0.96); }
+    100% { transform: translateY(0) scale(1, 1); }
+  }
+
+  @keyframes mascotTurn {
+    0% { transform: scale(0.95, 1.04); }
+    50% { transform: translateY(-2px) scale(1.03, 0.98); }
+    100% { transform: translateY(0) scale(1, 1); }
+  }
+
+  @keyframes mascotSleep {
+    0%, 100% { transform: translateY(2px) scale(1.04, 0.94); }
+    50% { transform: translateY(3px) scale(1.07, 0.91); }
+  }
+
+  .mood-svg-happy .heart-1 {
+    animation: heartRise 1.3s ease-out forwards;
+  }
+
+  .mood-svg-happy .heart-2 {
+    animation: heartRise 1.3s ease-out 160ms forwards;
+  }
+
+  .mood-svg-sleep .zzz-1 {
+    animation: zzzDrift 2.4s ease-in-out infinite;
+  }
+
+  .mood-svg-sleep .zzz-2 {
+    animation: zzzDrift 2.4s ease-in-out 700ms infinite;
+  }
+
+  @keyframes heartRise {
+    0% { opacity: 0; transform: translateY(8px) scale(0.6); }
+    25% { opacity: 1; transform: translateY(0) scale(1.08); }
+    100% { opacity: 0; transform: translateY(-16px) scale(0.92); }
+  }
+
+  @keyframes zzzDrift {
+    0%, 100% { opacity: 0.25; transform: translate(0, 4px) scale(0.9); }
+    50% { opacity: 0.95; transform: translate(3px, -5px) scale(1.05); }
+  }
+
   @keyframes mascotListen {
     0%, 100% { transform: translateY(0) rotate(-3deg); }
     50% { transform: translateY(-4px) rotate(4deg); }
@@ -829,6 +923,10 @@ export class FloatingPetController {
   private isOpen = false;
   private todayEaten = 0;
   private animTimer: number | null = null;
+  private lifeTimer: number | null = null;
+  private lastInteractAt = Date.now();
+  private isHovered = false;
+  private isDraggingPet = false;
   private suppressNextClick = false;
 
   constructor(private readonly options: FloatingPetOptions) {}
@@ -1107,6 +1205,7 @@ export class FloatingPetController {
 
     this.applySkin(this.activeSkin.id);
     this.setupDrag();
+    this.setupPetLife();
 
     const ruleForm = shadow.querySelector<HTMLFormElement>('[data-role="rule-form"]');
     ruleForm?.addEventListener('submit', (e) => {
@@ -1307,18 +1406,37 @@ export class FloatingPetController {
     const host = this.host;
     if (!btn || !host) return;
 
+    // Restore saved corner position if user dragged the pet previously.
+    try {
+      const saved = window.localStorage.getItem('afp-pet-pos');
+      if (saved) {
+        const parsed = JSON.parse(saved) as { right?: number; bottom?: number };
+        if (typeof parsed.right === 'number' && typeof parsed.bottom === 'number') {
+          const maxRight = Math.max(8, window.innerWidth - 110);
+          const maxBottom = Math.max(8, window.innerHeight - 110);
+          host.style.right = `${Math.min(maxRight, Math.max(8, Math.round(parsed.right)))}px`;
+          host.style.bottom = `${Math.min(maxBottom, Math.max(8, Math.round(parsed.bottom)))}px`;
+        }
+      }
+    } catch {
+      // Ignore storage access failures in restricted frames.
+    }
+
     let pointerId: number | null = null;
     let startX = 0;
     let startY = 0;
+    let lastX = 0;
     let startRight = 24;
     let startBottom = 24;
     let dragged = false;
 
     btn.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
+      this.lastInteractAt = Date.now();
       pointerId = e.pointerId;
       startX = e.clientX;
       startY = e.clientY;
+      lastX = e.clientX;
       const rect = host.getBoundingClientRect();
       startRight = Math.max(8, window.innerWidth - rect.right);
       startBottom = Math.max(8, window.innerHeight - rect.bottom);
@@ -1332,9 +1450,16 @@ export class FloatingPetController {
       const dy = e.clientY - startY;
       if (!dragged && Math.hypot(dx, dy) > 5) {
         dragged = true;
+        this.isDraggingPet = true;
         btn.classList.add('dragging');
+        this.setLifeMood('curious');
       }
       if (!dragged) return;
+      const vx = e.clientX - lastX;
+      lastX = e.clientX;
+      const tilt = Math.max(-18, Math.min(18, vx * 0.9));
+      btn.style.setProperty('--drag-tilt', `${tilt.toFixed(1)}deg`);
+
       const maxRight = Math.max(8, window.innerWidth - 110);
       const maxBottom = Math.max(8, window.innerHeight - 110);
       const nextRight = Math.min(maxRight, Math.max(8, startRight - dx));
@@ -1349,14 +1474,149 @@ export class FloatingPetController {
         btn.releasePointerCapture(pointerId);
       }
       pointerId = null;
+      this.isDraggingPet = false;
       btn.classList.remove('dragging');
+      btn.style.setProperty('--drag-tilt', '0deg');
       if (dragged) {
         this.suppressNextClick = true;
+        try {
+          const right = Number.parseInt(host.style.right || '24', 10);
+          const bottom = Number.parseInt(host.style.bottom || '24', 10);
+          if (Number.isFinite(right) && Number.isFinite(bottom)) {
+            window.localStorage.setItem('afp-pet-pos', JSON.stringify({ right, bottom }));
+          }
+        } catch {
+          // Ignore storage errors.
+        }
+        this.triggerPetHappy(950);
       }
     };
 
     btn.addEventListener('pointerup', finishDrag);
     btn.addEventListener('pointercancel', finishDrag);
+  }
+
+  /**
+   * Lightweight Pet Life FSM:
+   * - Hover: signature curious head-tilt pose
+   * - Head rub (pointer wiggle on pet) or Right-click: signature happy pose + hearts
+   * - Idle >= 60s: cozy sleeping pose + Zzz
+   * - Occasional idle patrol (~35% every 14s): signature 180° head-turn patrol pose
+   */
+  private setupPetLife(): void {
+    const btn = this.petBtnEl;
+    if (!btn) return;
+
+    let rubTravel = 0;
+    let lastRubX: number | null = null;
+    let lastRubY: number | null = null;
+    let lastHappyAt = 0;
+
+    btn.addEventListener('pointerenter', () => {
+      this.isHovered = true;
+      this.lastInteractAt = Date.now();
+      rubTravel = 0;
+      lastRubX = null;
+      lastRubY = null;
+      if (!this.isBusyMood() && !this.isDraggingPet) {
+        this.setLifeMood('curious');
+      }
+    });
+
+    btn.addEventListener('pointermove', (e) => {
+      if (this.isDraggingPet || this.isBusyMood()) return;
+      this.lastInteractAt = Date.now();
+      if (lastRubX !== null && lastRubY !== null) {
+        rubTravel += Math.hypot(e.clientX - lastRubX, e.clientY - lastRubY);
+        if (rubTravel >= 72 && Date.now() - lastHappyAt > 1800) {
+          rubTravel = 0;
+          lastHappyAt = Date.now();
+          this.triggerPetHappy(1550);
+        }
+      }
+      lastRubX = e.clientX;
+      lastRubY = e.clientY;
+    });
+
+    btn.addEventListener('pointerleave', () => {
+      this.isHovered = false;
+      rubTravel = 0;
+      lastRubX = null;
+      lastRubY = null;
+      if (this.currentMood === 'curious' && !this.isDraggingPet) {
+        this.setLifeMood('idle');
+      }
+    });
+
+    btn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      this.lastInteractAt = Date.now();
+      this.triggerPetHappy(1600);
+    });
+
+    this.lifeTimer = window.setInterval(() => {
+      if (this.isHovered || this.isDraggingPet || this.isBusyMood() || this.isOpen) return;
+      const idleMs = Date.now() - this.lastInteractAt;
+      if (idleMs >= 60_000) {
+        if (this.currentMood !== 'sleeping') {
+          this.setLifeMood('sleeping');
+        }
+        return;
+      }
+      if (this.currentMood === 'idle' && Math.random() < 0.35) {
+        this.setLifeMood('turn');
+        this.animTimer = window.setTimeout(() => {
+          if (this.currentMood === 'turn' && !this.isHovered && !this.isDraggingPet) {
+            this.setLifeMood('idle');
+          }
+          this.animTimer = null;
+        }, 2400);
+      }
+    }, 14_000);
+  }
+
+  private isBusyMood(): boolean {
+    return (
+      this.currentMood === 'eating' ||
+      this.currentMood === 'spitting' ||
+      this.currentMood === 'listening' ||
+      this.currentMood === 'disgusted' ||
+      this.currentMood === 'happy'
+    );
+  }
+
+  private setLifeMood(mood: PetMood): void {
+    if (!this.petBtnEl || this.currentMood === mood) return;
+    this.currentMood = mood;
+    this.petBtnEl.classList.remove(
+      'eating',
+      'spitting',
+      'listening',
+      'disgusted',
+      'curious',
+      'happy',
+      'turn',
+      'sleeping',
+    );
+    if (mood !== 'idle') {
+      void this.petBtnEl.offsetWidth;
+      this.petBtnEl.classList.add(mood);
+    }
+    this.replaceSvg(mood);
+  }
+
+  private triggerPetHappy(durationMs = 1500): void {
+    if (!this.petBtnEl) return;
+    if (this.animTimer !== null) {
+      window.clearTimeout(this.animTimer);
+    }
+    this.setLifeMood('happy');
+    this.animTimer = window.setTimeout(() => {
+      this.animTimer = null;
+      if (this.currentMood === 'happy') {
+        this.setLifeMood(this.isHovered ? 'curious' : 'idle');
+      }
+    }, durationMs);
   }
 
   private setBackupMessage(text: string, isError = false): void {
@@ -1486,7 +1746,11 @@ export class FloatingPetController {
     }
 
     if (this.petBtnEl) {
+      const motion = skin.motionStyle ?? 'bouncy';
       this.petBtnEl.classList.toggle('layout-mascot', skin.layout === 'mascot');
+      this.petBtnEl.classList.toggle('motion-bouncy', motion === 'bouncy');
+      this.petBtnEl.classList.toggle('motion-floaty', motion === 'floaty');
+      this.petBtnEl.classList.toggle('motion-calm', motion === 'calm');
       for (const s of PET_SKINS) {
         this.petBtnEl.classList.toggle(`skin-${s.id}`, s.id === skin.id);
       }
@@ -1507,6 +1771,7 @@ export class FloatingPetController {
       }
     }
 
+    preloadSkinPoses(skin);
     this.replaceSvg(this.currentMood);
   }
 
@@ -1792,6 +2057,7 @@ export class FloatingPetController {
 
   triggerEat(count = 1, label?: string): void {
     if (!this.petBtnEl || !this.shadow) return;
+    this.lastInteractAt = Date.now();
     this.todayEaten += count;
     if (this.counterEl) this.counterEl.textContent = String(this.todayEaten);
     if (this.statEatenEl) this.statEatenEl.textContent = String(this.todayEaten);
@@ -1861,7 +2127,16 @@ export class FloatingPetController {
       window.clearTimeout(this.animTimer);
     }
     this.currentMood = mood;
-    this.petBtnEl.classList.remove('eating', 'spitting', 'listening', 'disgusted');
+    this.petBtnEl.classList.remove(
+      'eating',
+      'spitting',
+      'listening',
+      'disgusted',
+      'curious',
+      'happy',
+      'turn',
+      'sleeping',
+    );
     // Force reflow so rapid consecutive feeds replay the animation cleanly.
     void this.petBtnEl.offsetWidth;
     this.petBtnEl.classList.add(mood);
@@ -1872,7 +2147,7 @@ export class FloatingPetController {
       this.petBtnEl?.classList.remove('eating', 'spitting');
       this.replaceSvg('idle');
       this.animTimer = null;
-    }, 600);
+    }, 680);
   }
 
   private replaceSvg(mood: PetMood): void {
@@ -1886,6 +2161,9 @@ export class FloatingPetController {
   destroy(): void {
     if (this.animTimer !== null) {
       window.clearTimeout(this.animTimer);
+    }
+    if (this.lifeTimer !== null) {
+      window.clearInterval(this.lifeTimer);
     }
     this.host?.remove();
     this.host = null;
