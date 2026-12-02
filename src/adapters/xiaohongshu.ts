@@ -75,10 +75,14 @@ function extractTitle(card: HTMLElement): string {
   for (const sel of selectors) {
     const el = card.querySelector<HTMLElement>(sel);
     const text = el?.textContent?.trim();
-    if (text && text.length >= 2) return text;
+    if (text && text.length >= 2 && !/^[a-z0-9_-]{1,14}$/i.test(text)) return text;
   }
-  const imgAlt = card.querySelector<HTMLImageElement>('img[alt]')?.getAttribute('alt')?.trim();
-  if (imgAlt && imgAlt.length >= 2) return imgAlt;
+  for (const img of card.querySelectorAll<HTMLImageElement>('img[alt]')) {
+    const rect = img.getBoundingClientRect();
+    if (rect.width < 100 || rect.height < 80) continue;
+    const imgAlt = img.getAttribute('alt')?.trim();
+    if (imgAlt && imgAlt.length >= 2 && !/^[a-z0-9_-]{1,14}$/i.test(imgAlt)) return imgAlt;
+  }
   return '';
 }
 

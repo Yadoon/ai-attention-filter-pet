@@ -283,6 +283,9 @@ function buildItemUrl(platform: 'bilibili' | 'xiaohongshu' | 'douyin', itemId: s
   if (platform === 'xiaohongshu' && /^[0-9a-fA-F]{16,32}$/.test(itemId)) {
     return `https://www.xiaohongshu.com/explore/${itemId}`;
   }
+  if (platform === 'douyin' && /^\d{15,22}$/.test(itemId)) {
+    return `https://www.douyin.com/video/${itemId}`;
+  }
   return undefined;
 }
 

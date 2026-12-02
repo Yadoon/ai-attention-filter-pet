@@ -97,7 +97,8 @@ const STYLES = `
     display: flex;
   }
 
-  .drawer[data-platform="xiaohongshu"] [data-only-platform="bilibili"] {
+  .drawer[data-platform="xiaohongshu"] [data-only-platform="bilibili"],
+  .drawer[data-platform="douyin"] [data-only-platform="bilibili"] {
     display: none !important;
   }
 

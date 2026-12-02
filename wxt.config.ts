@@ -20,6 +20,7 @@ export default defineConfig({
       '*://*.bilivideo.com/*',
       '*://*.bilivideo.cn/*',
       '*://*.xiaohongshu.com/*',
+      '*://*.douyin.com/*',
       'https://huggingface.co/*',
       'https://*.huggingface.co/*',
       'https://*.hf.co/*',
@@ -34,7 +35,7 @@ export default defineConfig({
     web_accessible_resources: [
       {
         resources: ['pets/*'],
-        matches: ['*://*.bilibili.com/*', '*://*.xiaohongshu.com/*'],
+        matches: ['*://*.bilibili.com/*', '*://*.xiaohongshu.com/*', '*://*.douyin.com/*'],
       },
     ],
   },
