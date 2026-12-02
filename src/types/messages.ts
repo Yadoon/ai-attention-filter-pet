@@ -87,9 +87,34 @@ export interface KeywordCount {
 
 export interface RecentEatenEntry {
   itemId: string;
+  platform?: 'bilibili' | 'xiaohongshu' | 'douyin';
   title: string;
+  author?: string;
+  url?: string;
+  zone?: string;
   reason: string;
+  matchedAnchorId?: string;
   timestamp: number;
+}
+
+export interface EvolutionBranchStatus {
+  skinId: 'owl-stardust' | 'owl-dream' | 'owl-moss' | 'owl-frost' | 'owl-thunder' | 'owl-ink';
+  name: string;
+  tag: string;
+  unlocked: boolean;
+  hint: string;
+}
+
+export interface PetGrowthSummary {
+  level: number;
+  exp: number;
+  nextLevelExp: number;
+  progressPct: number;
+  totalStashed: number;
+  activeDays: number;
+  nightStashed: number;
+  unlockedCount: number;
+  branches: EvolutionBranchStatus[];
 }
 
 export interface PetStatus {
@@ -109,6 +134,7 @@ export interface PetStatus {
   positiveAnchors: AnchorSummary[];
   bgmFingerprints: BgmFingerprintSummary[];
   memoryHealth?: MemoryHealthSummary;
+  growth?: PetGrowthSummary;
   config: FilterConfig;
 }
 

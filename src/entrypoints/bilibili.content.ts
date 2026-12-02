@@ -20,8 +20,15 @@ import type {
   SyncNowResponse,
 } from '@/types/messages';
 import { FloatingPetController } from '@/ui/floating-pet';
+import {
+  DEFAULT_PET_SKIN_ID,
+  getCustomPetSkinRecords,
+  registerCustomPetSkins,
+  type CustomPetSkinRecord,
+} from '@/ui/pet-skins';
 
 const HOOK_SOURCE = 'afp-bilibili-hook';
+const CUSTOM_SKINS_STORAGE_KEY = 'afp_custom_skins_v1';
 const UNDO_TOAST_MS = 4000;
 
 async function sendMessage<T>(msg: ExtensionMessage): Promise<T> {
@@ -268,6 +275,56 @@ export default defineContentScript({
         refreshPetStatus();
         scheduleRescanVisible(100);
       },
+      onRestoreStashedItem: async (entry) => {
+        await sendMessage({
+          type: 'SPIT_ITEM',
+          item: {
+            item_id: entry.itemId,
+            platform: entry.platform ?? 'bilibili',
+            media_type: 'video',
+            title: entry.title,
+            author_id: '',
+            author_name: entry.author ?? '',
+            tags: [],
+            zone: entry.zone,
+            fetched_at: entry.timestamp,
+          },
+          matchedAnchorId: entry.matchedAnchorId,
+        });
+        pet.triggerSpit();
+        refreshPetStatus();
+        scheduleRescanVisible(100);
+      },
+      onSaveCustomSkin: async (record: CustomPetSkinRecord) => {
+        const next = [...getCustomPetSkinRecords().filter((r) => r.id !== record.id), record];
+        registerCustomPetSkins(next);
+        try {
+          await browser.storage.local.set({ [CUSTOM_SKINS_STORAGE_KEY]: next });
+        } catch {
+          // Non-fatal if storage quota exceeded.
+        }
+        pet.refreshSkinPicker();
+        pet.applySkin(record.id);
+        void sendMessage({ type: 'UPDATE_CONFIG', patch: { petSkin: record.id } }).catch(() => {});
+        document.querySelectorAll<HTMLElement>('[data-afp-ad-mask="1"]').forEach((m) => m.remove());
+        adapter.eatAdCards(hideAds, hideFloorCards, removeBlockedCards);
+        scheduleRescanVisible(60);
+      },
+      onDeleteCustomSkin: async (id) => {
+        const next = getCustomPetSkinRecords().filter((r) => r.id !== id);
+        registerCustomPetSkins(next);
+        try {
+          await browser.storage.local.set({ [CUSTOM_SKINS_STORAGE_KEY]: next });
+        } catch {
+          // Non-fatal.
+        }
+        pet.refreshSkinPicker();
+        pet.applySkin(DEFAULT_PET_SKIN_ID);
+        void sendMessage({ type: 'UPDATE_CONFIG', patch: { petSkin: DEFAULT_PET_SKIN_ID } }).catch(
+          () => {},
+        );
+        scheduleRescanVisible(60);
+      },
       onCaptureBgm: async (severity, onProgress) => {
         const video = document.querySelector<HTMLVideoElement>('video');
         if (!video) {
@@ -331,7 +388,19 @@ export default defineContentScript({
       },
     });
     pet.mount();
-    refreshPetStatus();
+    void browser.storage.local
+      .get(CUSTOM_SKINS_STORAGE_KEY)
+      .then((res) => {
+        const raw = res?.[CUSTOM_SKINS_STORAGE_KEY];
+        if (Array.isArray(raw) && raw.length > 0) {
+          registerCustomPetSkins(raw as CustomPetSkinRecord[]);
+          pet.refreshSkinPicker();
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        refreshPetStatus();
+      });
 
     const beginScanning = () => {
       if (hydrationReady) return;

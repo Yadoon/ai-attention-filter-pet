@@ -35,11 +35,13 @@ import {
 } from '@/storage/sync-codec';
 import { DEFAULT_FILTER_CONFIG, type FilterConfig } from '@/types/item';
 import type {
+  EvolutionBranchStatus,
   ExportDataResponse,
   ExtensionMessage,
   ImportDataResponse,
   MatchBgmResponse,
   PetDataBackup,
+  PetGrowthSummary,
   PetStatus,
   RecentEatenEntry,
 } from '@/types/messages';
@@ -222,16 +224,186 @@ let cachedAnchors: AnchorVector[] = [];
 let cachedBgmAnchors: BgmFingerprintAnchor[] = [];
 const authorFeedCounts: Record<string, number> = {};
 const authorPositiveCounts: Record<string, number> = {};
-const recentEaten: RecentEatenEntry[] = [];
-const MAX_RECENT_EATEN = 20;
+const NEST_STASH_KEY = 'afp_nest_stash_v1';
+const GROWTH_HABITS_KEY = 'afp_growth_habits_v1';
+const MAX_RECENT_EATEN = 30;
 
-function recordRecentEaten(itemId: string, title: string, reason: string): void {
-  const existingIdx = recentEaten.findIndex((e) => e.itemId === itemId);
+interface GrowthHabits {
+  nightStashed: number;
+}
+
+function loadNestStash(): RecentEatenEntry[] {
+  try {
+    const raw = window.localStorage.getItem(NEST_STASH_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((e): e is RecentEatenEntry => e && typeof e.itemId === 'string' && typeof e.title === 'string')
+      .slice(0, MAX_RECENT_EATEN);
+  } catch {
+    return [];
+  }
+}
+
+function persistNestStash(entries: RecentEatenEntry[]): void {
+  try {
+    window.localStorage.setItem(NEST_STASH_KEY, JSON.stringify(entries.slice(0, MAX_RECENT_EATEN)));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+function loadGrowthHabits(): GrowthHabits {
+  try {
+    const raw = window.localStorage.getItem(GROWTH_HABITS_KEY);
+    if (!raw) return { nightStashed: 0 };
+    const parsed = JSON.parse(raw) as Partial<GrowthHabits>;
+    return { nightStashed: typeof parsed.nightStashed === 'number' ? parsed.nightStashed : 0 };
+  } catch {
+    return { nightStashed: 0 };
+  }
+}
+
+function persistGrowthHabits(habits: GrowthHabits): void {
+  try {
+    window.localStorage.setItem(GROWTH_HABITS_KEY, JSON.stringify(habits));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+const recentEaten: RecentEatenEntry[] = loadNestStash();
+const growthHabits: GrowthHabits = loadGrowthHabits();
+
+function buildItemUrl(platform: 'bilibili' | 'xiaohongshu' | 'douyin', itemId: string): string | undefined {
+  if (platform === 'bilibili' && /^BV[0-9A-Za-z]+$/.test(itemId)) {
+    return `https://www.bilibili.com/video/${itemId}`;
+  }
+  return undefined;
+}
+
+function recordRecentEaten(
+  item: {
+    item_id: string;
+    platform?: 'bilibili' | 'xiaohongshu' | 'douyin';
+    title: string;
+    author_name?: string;
+    zone?: string;
+  },
+  reason: string,
+  matchedAnchorId?: string,
+): void {
+  const existingIdx = recentEaten.findIndex((e) => e.itemId === item.item_id);
   if (existingIdx !== -1) recentEaten.splice(existingIdx, 1);
-  recentEaten.unshift({ itemId, title, reason, timestamp: Date.now() });
+  const platform = item.platform ?? 'bilibili';
+  const now = Date.now();
+  const hour = new Date(now).getHours();
+  if (existingIdx === -1 && (hour >= 22 || hour < 6)) {
+    growthHabits.nightStashed += 1;
+    persistGrowthHabits(growthHabits);
+  }
+  recentEaten.unshift({
+    itemId: item.item_id,
+    platform,
+    title: item.title,
+    author: item.author_name || undefined,
+    url: buildItemUrl(platform, item.item_id),
+    zone: item.zone || undefined,
+    reason,
+    matchedAnchorId,
+    timestamp: now,
+  });
   if (recentEaten.length > MAX_RECENT_EATEN) {
     recentEaten.length = MAX_RECENT_EATEN;
   }
+  persistNestStash(recentEaten);
+}
+
+function computeGrowthSummary(params: {
+  totalStashed: number;
+  todayStashed: number;
+  activeDays: number;
+  positiveCount: number;
+  slowCount: number;
+  ruleCount: number;
+  bgmCount: number;
+  audioGuardEnabled: boolean;
+  nightStashed: number;
+}): PetGrowthSummary {
+  const exp =
+    params.totalStashed * 2 +
+    params.positiveCount * 5 +
+    params.bgmCount * 8 +
+    params.activeDays * 10;
+  const thresholds = [0, 20, 60, 120, 220, 360];
+  let level = 1;
+  for (let i = 1; i < thresholds.length; i += 1) {
+    if (exp >= thresholds[i]) level = i + 1;
+  }
+  const curBase = thresholds[level - 1] ?? 0;
+  const nextLevelExp = thresholds[level] ?? thresholds[thresholds.length - 1];
+  const progressPct =
+    level >= thresholds.length
+      ? 100
+      : Math.max(0, Math.min(100, Math.round(((exp - curBase) / (nextLevelExp - curBase)) * 100)));
+
+  const branches: EvolutionBranchStatus[] = [
+    {
+      skinId: 'owl-stardust',
+      name: '星砂鸮',
+      tag: '夜行守望',
+      unlocked: params.nightStashed >= 3 || params.activeDays >= 3,
+      hint: '夜间（22:00-06:00）藏品达 3 次或累计陪伴 3 天解锁',
+    },
+    {
+      skinId: 'owl-dream',
+      name: '梦绒鸮',
+      tag: '柔梦轻眠',
+      unlocked: params.totalStashed >= 15 && params.positiveCount >= 1,
+      hint: '累计藏进小窝 15 条并有 1 条常驻首页白库解锁',
+    },
+    {
+      skinId: 'owl-moss',
+      name: '苔芽鸮',
+      tag: '知识育苗',
+      unlocked: params.positiveCount >= 3,
+      hint: '常驻首页白库达到 3 条解锁',
+    },
+    {
+      skinId: 'owl-frost',
+      name: '霜眠鸮',
+      tag: '静默音域',
+      unlocked: params.bgmCount >= 1 || (params.audioGuardEnabled && params.totalStashed >= 5),
+      hint: '录下 1 条音轨指纹，或开启音轨守卫并累计藏品 5 条解锁',
+    },
+    {
+      skinId: 'owl-thunder',
+      name: '雷鸣鸮',
+      tag: '极速巡视',
+      unlocked: params.totalStashed >= 30 || params.todayStashed >= 10,
+      hint: '单日藏品达 10 条或累计藏品达 30 条解锁',
+    },
+    {
+      skinId: 'owl-ink',
+      name: '墨镜鸮',
+      tag: '深度洞察',
+      unlocked: params.slowCount >= 3 || params.ruleCount >= 2,
+      hint: '沉淀 3 条长期慢记忆或配置 2 条自定义规则解锁',
+    },
+  ];
+
+  return {
+    level,
+    exp,
+    nextLevelExp,
+    progressPct,
+    totalStashed: params.totalStashed,
+    activeDays: params.activeDays,
+    nightStashed: params.nightStashed,
+    unlockedCount: branches.filter((b) => b.unlocked).length,
+    branches,
+  };
 }
 
 function readConfigFromStorage(): Partial<FilterConfig> | null {
@@ -540,7 +712,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
           }
           const item = itemMap.get(decision.item_id);
           if (item) {
-            recordRecentEaten(item.item_id, item.title, decision.reason ?? '自动拦截');
+            recordRecentEaten(item, decision.reason ?? '自动收纳', decision.matchedAnchorId);
           }
         }
       }
@@ -631,7 +803,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
         // Keep rule updates even if embedding fails.
       }
 
-      recordRecentEaten(item.item_id, item.title, '手动投喂');
+      recordRecentEaten(item, '手动藏进小窝');
       await incrementDailyStat('eatenCount', 1);
       await loadStateFromDb();
 
@@ -697,6 +869,12 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
         // Non-fatal.
       }
 
+      const stashedIdx = recentEaten.findIndex((e) => e.itemId === item.item_id);
+      if (stashedIdx !== -1) {
+        recentEaten.splice(stashedIdx, 1);
+        persistNestStash(recentEaten);
+      }
+
       await incrementDailyStat('spitCount', 1);
       await loadStateFromDb();
       return { ok: true };
@@ -704,7 +882,10 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
 
     case 'UNDO_FEED': {
       const idx = recentEaten.findIndex((e) => e.itemId === msg.itemId);
-      if (idx !== -1) recentEaten.splice(idx, 1);
+      if (idx !== -1) {
+        recentEaten.splice(idx, 1);
+        persistNestStash(recentEaten);
+      }
       const candidates = await db.vectors.where('itemId').equals(msg.itemId).toArray();
       if (candidates.length > 0) {
         const now = Date.now();
@@ -730,8 +911,9 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
     }
 
     case 'GET_STATUS': {
-      const [stat, negRecords, allRules] = await Promise.all([
+      const [stat, allStats, negRecords, allRules] = await Promise.all([
         db.stats.get(todayKey()),
+        db.stats.toArray(),
         db.vectors.where('polarity').equals('negative').toArray(),
         db.rules.toArray(),
       ]);
@@ -776,6 +958,20 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
           }
         }
       }
+      const totalStashed = allStats.reduce((sum, s) => sum + (s.eatenCount ?? 0), 0);
+      const activeDays = allStats.filter((s) => (s.eatenCount ?? 0) > 0 || (s.spitCount ?? 0) > 0).length;
+      const growth = computeGrowthSummary({
+        totalStashed,
+        todayStashed: stat?.eatenCount ?? 0,
+        activeDays,
+        positiveCount: positiveAnchors.length,
+        slowCount,
+        ruleCount: rules.length,
+        bgmCount: cachedBgmAnchors.length,
+        audioGuardEnabled: config.enableAudioStyleGuard ?? false,
+        nightStashed: growthHabits.nightStashed,
+      });
+
       const status: PetStatus = {
         modelReady: neuralProvider.isReady(),
         modelLoading: neuralProvider.loading,
@@ -788,7 +984,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
         positiveCount: positiveAnchors.length,
         authorFeedCounts,
         topKeywords: extractTopKeywords(texts, 12),
-        recentEaten: recentEaten.slice(0, 10),
+        recentEaten: recentEaten.slice(0, 12),
         rules,
         positiveAnchors,
         bgmFingerprints: cachedBgmAnchors.map((b) => ({
@@ -804,6 +1000,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
           evictedCount: evictedItems.length,
           evictedItems: evictedItems.slice(0, 10),
         },
+        growth,
         config,
       };
       return status;

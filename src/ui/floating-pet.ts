@@ -4,16 +4,24 @@ import type {
   ImportDataResponse,
   PetDataBackup,
   PetStatus,
+  RecentEatenEntry,
   SyncNowResponse,
 } from '@/types/messages';
 import {
+  CUSTOM_PALETTE_PRESETS,
   DEFAULT_PET_SKIN_ID,
   PET_SKINS,
   applySkinUiTokens,
+  getAllPetSkins,
+  getCustomPetSkinRecords,
   getPetSkin,
+  isCustomPetSkinId,
   preloadSkinPoses,
   setActivePetSkinId,
+  type CustomPalettePresetId,
+  type CustomPetSkinRecord,
   type PetMood,
+  type PetMotionStyle,
   type PetSkin,
   type PetSkinId,
 } from '@/ui/pet-skins';
@@ -27,6 +35,9 @@ export interface FloatingPetOptions {
   onRemoveVector: (id: string) => Promise<void>;
   onPurgeRetiredVectors: () => Promise<void>;
   onRestoreVector: (id: string) => Promise<void>;
+  onRestoreStashedItem: (entry: RecentEatenEntry) => Promise<void>;
+  onSaveCustomSkin: (record: CustomPetSkinRecord) => Promise<void>;
+  onDeleteCustomSkin: (id: `custom:${string}`) => Promise<void>;
   onCaptureBgm: (
     severity: 'block' | 'penalty',
     onProgress: (pct: number) => void,
@@ -240,11 +251,15 @@ const STYLES = `
     display: flex;
     flex-direction: column;
     gap: 6px;
-    max-height: 120px;
+    max-height: 156px;
     overflow-y: auto;
   }
 
   .recent-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     background: var(--at-surface, #FFFDF9);
     border: 1px solid var(--at-border, #E5D9C3);
     border-radius: 9px;
@@ -252,17 +267,152 @@ const STYLES = `
     font-size: 11px;
   }
 
-  .recent-title {
+  .recent-main {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .recent-title,
+  .recent-link {
+    display: block;
     color: var(--at-text, #3A2B20);
     font-weight: 600;
+    text-decoration: none;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
+  .recent-link:hover {
+    color: var(--at-accent, #B07243);
+    text-decoration: underline;
+  }
+
   .recent-reason {
     color: var(--at-muted, #8A7563);
     font-size: 10px;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .stash-restore-btn {
+    flex-shrink: 0;
+    padding: 3px 7px;
+    border-radius: 7px;
+    border: 1px solid var(--at-border, #E5D9C3);
+    background: var(--at-surface-subtle, #F2EAE0);
+    color: var(--at-text, #3A2B20);
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+  }
+
+  .stash-restore-btn:hover {
+    border-color: var(--at-accent, #B07243);
+    background: var(--at-accent-soft, rgba(176, 114, 67, 0.13));
+    color: var(--at-accent, #B07243);
+  }
+
+  .growth-card {
+    background: var(--at-surface, #FFFDF9);
+    border: 1px solid var(--at-border, #E5D9C3);
+    border-radius: 12px;
+    padding: 9px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .growth-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+  }
+
+  .growth-lv {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 700;
+    color: var(--at-text, #3A2B20);
+  }
+
+  .growth-lv-pill {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--at-accent-soft, rgba(176, 114, 67, 0.14));
+    border: 1px solid var(--at-accent, #B07243);
+    color: var(--at-accent, #B07243);
+    font-size: 10px;
+    font-weight: 800;
+  }
+
+  .growth-meta {
+    font-size: 10px;
+    color: var(--at-muted, #8A7563);
+  }
+
+  .growth-bar {
+    height: 5px;
+    border-radius: 999px;
+    background: var(--at-surface-subtle, #F2EAE0);
+    overflow: hidden;
+  }
+
+  .growth-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--at-accent, #B07243);
+    transition: width 320ms ease;
+  }
+
+  .evo-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 4px;
+  }
+
+  .evo-badge {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 2px;
+    border-radius: 9px;
+    border: 1px solid var(--at-border, #E5D9C3);
+    background: var(--at-surface-subtle, #F2EAE0);
+    color: var(--at-muted, #8A7563);
+    font-size: 9px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 120ms ease, border-color 140ms ease, opacity 140ms ease;
+  }
+
+  .evo-badge:hover {
+    transform: translateY(-1px);
+    border-color: var(--at-accent, #B07243);
+  }
+
+  .evo-badge.unlocked {
+    background: var(--at-surface, #FFFDF9);
+    border-color: var(--at-accent, #B07243);
+    color: var(--at-text, #3A2B20);
+  }
+
+  .evo-badge:not(.unlocked) .evo-thumb {
+    filter: grayscale(0.8) opacity(0.52);
+  }
+
+  .evo-thumb {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+  }
     margin-top: 2px;
   }
 
@@ -289,6 +439,7 @@ const STYLES = `
   }
 
   .skin-btn {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -303,6 +454,71 @@ const STYLES = `
     font-weight: 600;
     cursor: pointer;
     transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
+  }
+
+  .skin-del-btn {
+    position: absolute;
+    top: 2px;
+    right: 3px;
+    width: 15px;
+    height: 15px;
+    border-radius: 999px;
+    border: none;
+    background: var(--at-danger-soft, rgba(196, 81, 71, 0.14));
+    color: var(--at-danger, #C45147);
+    font-size: 10px;
+    line-height: 15px;
+    padding: 0;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+
+  .custom-pet-bar {
+    display: flex;
+    gap: 6px;
+    margin-top: 7px;
+  }
+
+  .custom-pet-editor {
+    margin-top: 7px;
+    padding: 9px;
+    border-radius: 10px;
+    border: 1px dashed var(--at-accent, #B07243);
+    background: var(--at-surface, #FFFDF9);
+    display: none;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .custom-pet-editor.open {
+    display: flex;
+  }
+
+  .custom-pet-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .custom-pet-preview {
+    width: 46px;
+    height: 46px;
+    border-radius: 10px;
+    border: 1px solid var(--at-border, #E5D9C3);
+    background: var(--at-surface-subtle, #F2EAE0);
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+
+  .custom-pet-select {
+    flex: 1;
+    padding: 4px 6px;
+    border-radius: 7px;
+    border: 1px solid var(--at-border, #E5D9C3);
+    background: var(--at-surface, #FFFDF9);
+    color: var(--at-text, #3A2B20);
+    font-size: 11px;
   }
 
   .skin-btn:hover {
@@ -883,6 +1099,10 @@ export class FloatingPetController {
   private statEatenEl: HTMLDivElement | null = null;
   private statNegEl: HTMLDivElement | null = null;
   private statPosEl: HTMLDivElement | null = null;
+  private growthLvEl: HTMLSpanElement | null = null;
+  private growthMetaEl: HTMLSpanElement | null = null;
+  private growthFillEl: HTMLDivElement | null = null;
+  private evoGridEl: HTMLDivElement | null = null;
   private memHealthSummaryEl: HTMLDivElement | null = null;
   private memEvictedListEl: HTMLDivElement | null = null;
   private memPurgeBtn: HTMLButtonElement | null = null;
@@ -895,6 +1115,15 @@ export class FloatingPetController {
   private posMinSimInput: HTMLInputElement | null = null;
   private posMinSimValEl: HTMLSpanElement | null = null;
   private skinPickerEl: HTMLDivElement | null = null;
+  private customPetFileInput: HTMLInputElement | null = null;
+  private customPetEditorEl: HTMLDivElement | null = null;
+  private customPetPreviewEl: HTMLImageElement | null = null;
+  private customPetNameInput: HTMLInputElement | null = null;
+  private customPetPaletteSelect: HTMLSelectElement | null = null;
+  private customPetMotionSelect: HTMLSelectElement | null = null;
+  private customPetExportBtn: HTMLButtonElement | null = null;
+  private customPetMsgEl: HTMLDivElement | null = null;
+  private pendingCustomImageUrl = '';
   private rulesListEl: HTMLDivElement | null = null;
   private posSectionEl: HTMLDivElement | null = null;
   private posListEl: HTMLDivElement | null = null;
@@ -984,6 +1213,20 @@ export class FloatingPetController {
             </div>
           </div>
 
+          <div class="growth-card">
+            <div class="growth-head">
+              <span class="growth-lv">
+                <span class="growth-lv-pill" data-role="growth-lv">Lv.1</span>
+                <span>绒团鸮 1→6 图鉴</span>
+              </span>
+              <span class="growth-meta" data-role="growth-meta">已点亮 0/6 · 点头像可换肤</span>
+            </div>
+            <div class="growth-bar">
+              <div class="growth-fill" data-role="growth-fill" style="width: 8%"></div>
+            </div>
+            <div class="evo-grid" data-role="evo-grid"></div>
+          </div>
+
           <label class="toggle-row">
             <span>顺手藏起推广卡片</span>
             <input type="checkbox" ${DEFAULT_FILTER_CONFIG.hideAds ? 'checked' : ''} data-role="hide-ads" />
@@ -1010,7 +1253,10 @@ export class FloatingPetController {
           </label>
 
           <div>
-            <div class="section-title"><span>最近藏进小窝</span></div>
+            <div class="section-title">
+              <span>小窝藏品箱</span>
+              <span style="font-weight:400;font-size:10px">点标题可看 · 随时放回首页</span>
+            </div>
             <div class="recent-list" data-role="recent">
               <span class="empty-hint">小窝里还没藏东西</span>
             </div>
@@ -1076,6 +1322,35 @@ export class FloatingPetController {
             <div class="skin-picker" data-role="skin-picker">
               ${skinButtonsHtml}
             </div>
+            <div class="custom-pet-bar">
+              <button type="button" class="backup-btn" style="flex:1" data-role="custom-pet-pick">+ 导入我的宠物（PNG / JSON）</button>
+              <button type="button" class="backup-btn" style="display:none" data-role="custom-pet-export">导出主题包</button>
+              <input type="file" accept="image/png,image/webp,image/jpeg,application/json,.json" style="display:none" data-role="custom-pet-file" />
+            </div>
+            <div class="custom-pet-editor" data-role="custom-pet-editor">
+              <div class="custom-pet-row">
+                <img class="custom-pet-preview" data-role="custom-pet-preview" alt="预览" />
+                <input type="text" class="rule-input" maxlength="12" placeholder="给你的宠物起个名字…" data-role="custom-pet-name" />
+              </div>
+              <div class="custom-pet-row">
+                <select class="custom-pet-select" data-role="custom-pet-palette">
+                  <option value="warm-paper">暖纸手账（亮色）</option>
+                  <option value="cream-stationery">奶油文具（亮色）</option>
+                  <option value="frost-paper">冰雾宣纸（亮色）</option>
+                  <option value="night-study">深夜书房（暗色）</option>
+                </select>
+                <select class="custom-pet-select" data-role="custom-pet-motion">
+                  <option value="bouncy">活泼弹跳</option>
+                  <option value="floaty">轻盈漂浮</option>
+                  <option value="calm">淡定慢呼吸</option>
+                </select>
+              </div>
+              <div class="backup-row">
+                <button type="button" class="backup-btn" style="border-color:var(--at-accent);color:var(--at-accent)" data-role="custom-pet-save">保存并启用</button>
+                <button type="button" class="backup-btn" data-role="custom-pet-cancel">取消</button>
+              </div>
+            </div>
+            <div class="backup-msg" data-role="custom-pet-msg"></div>
           </div>
 
           <div class="slider-box">
@@ -1168,6 +1443,10 @@ export class FloatingPetController {
     this.statEatenEl = shadow.querySelector('[data-role="eaten"]');
     this.statNegEl = shadow.querySelector('[data-role="neg"]');
     this.statPosEl = shadow.querySelector('[data-role="pos"]');
+    this.growthLvEl = shadow.querySelector('[data-role="growth-lv"]');
+    this.growthMetaEl = shadow.querySelector('[data-role="growth-meta"]');
+    this.growthFillEl = shadow.querySelector('[data-role="growth-fill"]');
+    this.evoGridEl = shadow.querySelector('[data-role="evo-grid"]');
     this.memHealthSummaryEl = shadow.querySelector('[data-role="mem-health-summary"]');
     this.memEvictedListEl = shadow.querySelector('[data-role="mem-evicted-list"]');
     this.memPurgeBtn = shadow.querySelector('[data-role="mem-purge-btn"]');
@@ -1180,6 +1459,14 @@ export class FloatingPetController {
     this.posMinSimInput = shadow.querySelector('[data-role="pos-min"]');
     this.posMinSimValEl = shadow.querySelector('[data-role="pos-min-val"]');
     this.skinPickerEl = shadow.querySelector('[data-role="skin-picker"]');
+    this.customPetFileInput = shadow.querySelector('[data-role="custom-pet-file"]');
+    this.customPetEditorEl = shadow.querySelector('[data-role="custom-pet-editor"]');
+    this.customPetPreviewEl = shadow.querySelector('[data-role="custom-pet-preview"]');
+    this.customPetNameInput = shadow.querySelector('[data-role="custom-pet-name"]');
+    this.customPetPaletteSelect = shadow.querySelector('[data-role="custom-pet-palette"]');
+    this.customPetMotionSelect = shadow.querySelector('[data-role="custom-pet-motion"]');
+    this.customPetExportBtn = shadow.querySelector('[data-role="custom-pet-export"]');
+    this.customPetMsgEl = shadow.querySelector('[data-role="custom-pet-msg"]');
     this.rulesListEl = shadow.querySelector('[data-role="rules-list"]');
     this.posSectionEl = shadow.querySelector('[data-role="pos-section"]');
     this.posListEl = shadow.querySelector('[data-role="pos-list"]');
@@ -1364,11 +1651,91 @@ export class FloatingPetController {
     });
 
     this.skinPickerEl?.addEventListener('click', (event) => {
+      const delBtn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-del-custom-skin]');
+      if (delBtn) {
+        event.stopPropagation();
+        const delId = delBtn.dataset.delCustomSkin as `custom:${string}` | undefined;
+        if (delId) {
+          void this.options.onDeleteCustomSkin(delId);
+        }
+        return;
+      }
       const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-skin]');
       const skinId = btn?.dataset.skin as PetSkinId | undefined;
       if (!skinId || skinId === this.activeSkin.id) return;
       this.applySkin(skinId);
       this.options.onSkinChange(skinId);
+    });
+
+    const customPickBtn = shadow.querySelector<HTMLButtonElement>('[data-role="custom-pet-pick"]');
+    const customSaveBtn = shadow.querySelector<HTMLButtonElement>('[data-role="custom-pet-save"]');
+    const customCancelBtn = shadow.querySelector<HTMLButtonElement>('[data-role="custom-pet-cancel"]');
+
+    customPickBtn?.addEventListener('click', () => {
+      this.customPetFileInput?.click();
+    });
+
+    this.customPetFileInput?.addEventListener('change', () => {
+      const file = this.customPetFileInput?.files?.[0];
+      if (!file) return;
+      void this.handleCustomPetFileSelected(file).finally(() => {
+        if (this.customPetFileInput) this.customPetFileInput.value = '';
+      });
+    });
+
+    customCancelBtn?.addEventListener('click', () => {
+      this.pendingCustomImageUrl = '';
+      this.customPetEditorEl?.classList.remove('open');
+      if (this.customPetMsgEl) this.customPetMsgEl.textContent = '';
+    });
+
+    customSaveBtn?.addEventListener('click', () => {
+      if (!this.pendingCustomImageUrl) return;
+      const name = this.customPetNameInput?.value.trim().slice(0, 12) || '我的宠物';
+      const palette =
+        (this.customPetPaletteSelect?.value as CustomPalettePresetId | undefined) ?? 'warm-paper';
+      const motionStyle =
+        (this.customPetMotionSelect?.value as PetMotionStyle | undefined) ?? 'bouncy';
+      const record: CustomPetSkinRecord = {
+        id: `custom:${Date.now()}`,
+        name,
+        palette,
+        motionStyle,
+        imageDataUrl: this.pendingCustomImageUrl,
+        createdAt: Date.now(),
+      };
+      this.pendingCustomImageUrl = '';
+      this.customPetEditorEl?.classList.remove('open');
+      void this.options.onSaveCustomSkin(record).then(() => {
+        if (this.customPetMsgEl) {
+          this.customPetMsgEl.classList.remove('error');
+          this.customPetMsgEl.textContent = `已导入并切换到「${name}」`;
+        }
+      });
+    });
+
+    this.customPetExportBtn?.addEventListener('click', () => {
+      if (!isCustomPetSkinId(this.activeSkin.id)) return;
+      const rec = getCustomPetSkinRecords().find((r) => r.id === this.activeSkin.id);
+      if (!rec) return;
+      const payload = {
+        schema: 'at-pet-theme-pack/v1',
+        name: rec.name,
+        palette: rec.palette,
+        motionStyle: rec.motionStyle,
+        imageDataUrl: rec.imageDataUrl,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `at-pet-skin-${rec.name}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      if (this.customPetMsgEl) {
+        this.customPetMsgEl.classList.remove('error');
+        this.customPetMsgEl.textContent = `已导出主题包 at-pet-skin-${rec.name}.json`;
+      }
     });
 
     const syncPullBtn = shadow.querySelector<HTMLButtonElement>('[data-role="sync-pull-btn"]');
@@ -1619,6 +1986,120 @@ export class FloatingPetController {
     }, durationMs);
   }
 
+  private async handleCustomPetFileSelected(file: File): Promise<void> {
+    if (this.customPetMsgEl) {
+      this.customPetMsgEl.classList.remove('error');
+      this.customPetMsgEl.textContent = '';
+    }
+    if (file.name.toLowerCase().endsWith('.json') || file.type === 'application/json') {
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text) as Partial<CustomPetSkinRecord> & { schema?: string };
+        if (
+          typeof parsed.imageDataUrl !== 'string' ||
+          !parsed.imageDataUrl.startsWith('data:image/')
+        ) {
+          throw new Error('JSON 中缺少有效的宠物图片数据');
+        }
+        const palette: CustomPalettePresetId =
+          parsed.palette && parsed.palette in CUSTOM_PALETTE_PRESETS
+            ? parsed.palette
+            : 'warm-paper';
+        const motionStyle: PetMotionStyle =
+          parsed.motionStyle === 'floaty' || parsed.motionStyle === 'calm'
+            ? parsed.motionStyle
+            : 'bouncy';
+        const name = (parsed.name ?? file.name.replace(/\.json$/i, '')).trim().slice(0, 12) || '自制宠物';
+        const record: CustomPetSkinRecord = {
+          id: `custom:${Date.now()}`,
+          name,
+          palette,
+          motionStyle,
+          imageDataUrl: parsed.imageDataUrl,
+          createdAt: Date.now(),
+        };
+        await this.options.onSaveCustomSkin(record);
+        if (this.customPetMsgEl) {
+          this.customPetMsgEl.textContent = `已导入主题包「${name}」`;
+        }
+      } catch (err) {
+        if (this.customPetMsgEl) {
+          this.customPetMsgEl.classList.add('error');
+          this.customPetMsgEl.textContent =
+            err instanceof Error ? `导入失败：${err.message}` : '主题包 JSON 格式无效';
+        }
+      }
+      return;
+    }
+
+    try {
+      const dataUrl = await this.resizeImageTo256Png(file);
+      this.pendingCustomImageUrl = dataUrl;
+      if (this.customPetPreviewEl) this.customPetPreviewEl.src = dataUrl;
+      if (this.customPetNameInput) {
+        this.customPetNameInput.value = file.name.replace(/\.[^.]+$/, '').slice(0, 10) || '我的宠物';
+      }
+      this.customPetEditorEl?.classList.add('open');
+    } catch {
+      if (this.customPetMsgEl) {
+        this.customPetMsgEl.classList.add('error');
+        this.customPetMsgEl.textContent = '图片读取失败，请选 PNG / WebP / JPG 图片';
+      }
+    }
+  }
+
+  private resizeImageTo256Png(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('read failed'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('decode failed'));
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = 256;
+          canvas.height = 256;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('no canvas context'));
+            return;
+          }
+          const maxDim = 232;
+          const scale = Math.min(maxDim / img.width, maxDim / img.height);
+          const nw = Math.max(1, Math.round(img.width * scale));
+          const nh = Math.max(1, Math.round(img.height * scale));
+          ctx.clearRect(0, 0, 256, 256);
+          ctx.drawImage(img, Math.round((256 - nw) / 2), Math.round((256 - nh) / 2), nw, nh);
+          resolve(canvas.toDataURL('image/png'));
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  refreshSkinPicker(): void {
+    if (!this.skinPickerEl) return;
+    const allSkins = getAllPetSkins();
+    this.skinPickerEl.innerHTML = allSkins
+      .map((skin) => {
+        const isCustom = isCustomPetSkinId(skin.id);
+        const delHtml = isCustom
+          ? `<button type="button" class="skin-del-btn" data-del-custom-skin="${skin.id}" title="删除此自定义宠物">×</button>`
+          : '';
+        return `
+          <button type="button" class="skin-btn ${skin.id === this.activeSkin.id ? 'active' : ''}" data-skin="${skin.id}">
+            ${delHtml}
+            ${skin.renderVisual('idle', 'skin-thumb')}
+            <span>${skin.name}</span>
+          </button>`;
+      })
+      .join('');
+    if (this.customPetExportBtn) {
+      this.customPetExportBtn.style.display = isCustomPetSkinId(this.activeSkin.id) ? '' : 'none';
+    }
+  }
+
   private setBackupMessage(text: string, isError = false): void {
     if (!this.backupMsgEl) return;
     this.backupMsgEl.textContent = text;
@@ -1769,6 +2250,10 @@ export class FloatingPetController {
       for (const btn of buttons) {
         btn.classList.toggle('active', btn.dataset.skin === skin.id);
       }
+    }
+
+    if (this.customPetExportBtn) {
+      this.customPetExportBtn.style.display = isCustomPetSkinId(skin.id) ? '' : 'none';
     }
 
     preloadSkinPoses(skin);
@@ -2002,6 +2487,30 @@ export class FloatingPetController {
       }
     }
 
+    if (status.growth && this.growthLvEl && this.growthMetaEl && this.growthFillEl && this.evoGridEl) {
+      const g = status.growth;
+      this.growthLvEl.textContent = `Lv.${g.level}`;
+      this.growthMetaEl.textContent = `已点亮 ${g.unlockedCount}/6 · 累计 ${g.totalStashed} 条`;
+      this.growthFillEl.style.width = `${Math.max(6, g.progressPct)}%`;
+      this.evoGridEl.replaceChildren();
+      for (const branch of g.branches) {
+        const skin = getPetSkin(branch.skinId);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `evo-badge ${branch.unlocked ? 'unlocked' : ''}`;
+        btn.title = branch.unlocked
+          ? `${branch.name}（${branch.tag}）· 已点亮，点此切换皮肤`
+          : `${branch.name}（${branch.tag}）· ${branch.hint}（也可直接点此体验皮肤）`;
+        btn.innerHTML = `${skin.renderVisual('idle', 'evo-thumb')}<span>${branch.name.replace('鸮', '')}</span>`;
+        btn.addEventListener('click', () => {
+          if (this.activeSkin.id === branch.skinId) return;
+          this.applySkin(branch.skinId);
+          this.options.onSkinChange(branch.skinId);
+        });
+        this.evoGridEl.appendChild(btn);
+      }
+    }
+
     if (this.recentEl) {
       this.recentEl.replaceChildren();
       if (status.recentEaten.length === 0) {
@@ -2014,15 +2523,42 @@ export class FloatingPetController {
           const row = document.createElement('div');
           row.className = 'recent-item';
 
-          const title = document.createElement('div');
-          title.className = 'recent-title';
-          title.textContent = entry.title;
+          const main = document.createElement('div');
+          main.className = 'recent-main';
+
+          if (entry.url) {
+            const link = document.createElement('a');
+            link.className = 'recent-link';
+            link.href = entry.url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = entry.title;
+            link.title = `在新标签页打开：${entry.title}`;
+            main.appendChild(link);
+          } else {
+            const title = document.createElement('div');
+            title.className = 'recent-title';
+            title.textContent = entry.title;
+            main.appendChild(title);
+          }
 
           const reason = document.createElement('div');
           reason.className = 'recent-reason';
-          reason.textContent = entry.reason;
+          reason.textContent = entry.author ? `${entry.author} · ${entry.reason}` : entry.reason;
+          main.appendChild(reason);
 
-          row.append(title, reason);
+          const restoreBtn = document.createElement('button');
+          restoreBtn.type = 'button';
+          restoreBtn.className = 'stash-restore-btn';
+          restoreBtn.textContent = '放回首页';
+          restoreBtn.title = '从藏品箱放回首页并加入常驻首页库';
+          restoreBtn.addEventListener('click', () => {
+            restoreBtn.disabled = true;
+            restoreBtn.textContent = '放回中…';
+            void this.options.onRestoreStashedItem(entry);
+          });
+
+          row.append(main, restoreBtn);
           this.recentEl.appendChild(row);
         }
       }

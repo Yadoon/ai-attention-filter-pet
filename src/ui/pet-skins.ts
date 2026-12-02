@@ -17,7 +17,7 @@ export interface PetPoseSet {
   sleeping?: string;
 }
 
-export type PetSkinId =
+export type BuiltinPetSkinId =
   | 'owl-warm'
   | 'owl-stardust'
   | 'owl-dream'
@@ -37,6 +37,23 @@ export type PetSkinId =
   | 'cloud-hourglass'
   | 'pikachu'
   | 'classic';
+
+export type PetSkinId = BuiltinPetSkinId | `custom:${string}`;
+
+export type CustomPalettePresetId =
+  | 'warm-paper'
+  | 'cream-stationery'
+  | 'frost-paper'
+  | 'night-study';
+
+export interface CustomPetSkinRecord {
+  id: `custom:${string}`;
+  name: string;
+  palette: CustomPalettePresetId;
+  motionStyle: PetMotionStyle;
+  imageDataUrl: string;
+  createdAt: number;
+}
 
 export type PetLayoutMode = 'mascot' | 'orb';
 
@@ -148,6 +165,9 @@ export function applySkinUiTokens(target: HTMLElement, skin: PetSkin): void {
 }
 
 function getAssetUrl(path: string): string {
+  if (path.startsWith('data:') || path.startsWith('blob:')) {
+    return path;
+  }
   try {
     if (typeof browser !== 'undefined' && browser.runtime?.getURL) {
       return browser.runtime.getURL(path as '/pets/pikachu.png');
@@ -1004,10 +1024,163 @@ export const PET_SKINS: PetSkin[] = [
   },
 ];
 
+export const CUSTOM_PALETTE_PRESETS: Record<
+  CustomPalettePresetId,
+  { label: string; uiTokens: PetUiTokens; counterBg: string; bubbleBg: string; bubbleColor: string }
+> = {
+  'warm-paper': {
+    label: '暖纸手账',
+    uiTokens: {
+      mode: 'light',
+      bg: '#FAF5EB',
+      surface: '#FFFDF9',
+      surfaceSubtle: '#F2EAE0',
+      border: '#E5D9C3',
+      text: '#3A2B20',
+      muted: '#8A7563',
+      accent: '#B07243',
+      accentSoft: 'rgba(176, 114, 67, 0.13)',
+      positive: '#3D8B6E',
+      positiveSoft: 'rgba(61, 139, 110, 0.12)',
+      danger: '#C45147',
+      dangerSoft: 'rgba(196, 81, 71, 0.12)',
+      maskBg: 'rgba(250, 245, 235, 0.93)',
+      shadow: '0 16px 38px rgba(58, 43, 32, 0.16)',
+    },
+    counterBg: '#B07243',
+    bubbleBg: '#FAF5EB',
+    bubbleColor: '#3A2B20',
+  },
+  'cream-stationery': {
+    label: '奶油文具',
+    uiTokens: {
+      mode: 'light',
+      bg: '#FCFBF6',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#F7F3E3',
+      border: '#EBE3C8',
+      text: '#2B2823',
+      muted: '#7B756A',
+      accent: '#D49617',
+      accentSoft: 'rgba(244, 200, 66, 0.22)',
+      positive: '#3E9272',
+      positiveSoft: 'rgba(62, 146, 114, 0.13)',
+      danger: '#E05244',
+      dangerSoft: 'rgba(224, 82, 68, 0.12)',
+      maskBg: 'rgba(252, 251, 246, 0.93)',
+      shadow: '0 16px 38px rgba(43, 40, 35, 0.14)',
+    },
+    counterBg: '#D49617',
+    bubbleBg: '#F7D969',
+    bubbleColor: '#2B2823',
+  },
+  'frost-paper': {
+    label: '冰雾宣纸',
+    uiTokens: {
+      mode: 'light',
+      bg: '#F2F7FA',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#E6F0F6',
+      border: '#CFDDE8',
+      text: '#223342',
+      muted: '#677E91',
+      accent: '#4B82A8',
+      accentSoft: 'rgba(75, 130, 168, 0.13)',
+      positive: '#368773',
+      positiveSoft: 'rgba(54, 135, 115, 0.12)',
+      danger: '#BF5555',
+      dangerSoft: 'rgba(191, 85, 85, 0.12)',
+      maskBg: 'rgba(242, 247, 250, 0.93)',
+      shadow: '0 16px 38px rgba(34, 51, 66, 0.14)',
+    },
+    counterBg: '#4B82A8',
+    bubbleBg: '#F2F7FA',
+    bubbleColor: '#223342',
+  },
+  'night-study': {
+    label: '深夜书房',
+    uiTokens: {
+      mode: 'dark',
+      bg: '#1C1A22',
+      surface: '#25222D',
+      surfaceSubtle: '#2F2B38',
+      border: '#413B4F',
+      text: '#EFEAF6',
+      muted: '#9F96B0',
+      accent: '#D6A667',
+      accentSoft: 'rgba(214, 166, 103, 0.17)',
+      positive: '#5BB092',
+      positiveSoft: 'rgba(91, 176, 146, 0.15)',
+      danger: '#DF6E6E',
+      dangerSoft: 'rgba(223, 110, 110, 0.15)',
+      maskBg: 'rgba(28, 26, 34, 0.92)',
+      shadow: '0 18px 42px rgba(0, 0, 0, 0.45)',
+    },
+    counterBg: '#D6A667',
+    bubbleBg: '#25222D',
+    bubbleColor: '#EFEAF6',
+  },
+};
+
+const CUSTOM_SYNECDOCHE_SVG =
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.4 6 .9-4.3 4.2 1 6L12 16.6 6.7 19.5l1-6-4.3-4.2 6-.9L12 3z"/></svg>';
+
+let customSkinRecords: CustomPetSkinRecord[] = [];
+let customSkins: PetSkin[] = [];
+
+export function isCustomPetSkinId(id?: string): id is `custom:${string}` {
+  return typeof id === 'string' && id.startsWith('custom:');
+}
+
+export function buildCustomPetSkin(record: CustomPetSkinRecord): PetSkin {
+  const preset = CUSTOM_PALETTE_PRESETS[record.palette] ?? CUSTOM_PALETTE_PRESETS['warm-paper'];
+  const safeName = record.name.trim().slice(0, 12) || '我的宠物';
+  return {
+    id: record.id,
+    name: safeName,
+    school: 'custom-workshop',
+    layout: 'mascot',
+    motionStyle: record.motionStyle ?? 'bouncy',
+    badgeIcon: '✦',
+    eatPrefix: '偷偷藏好',
+    synecdocheSvg: CUSTOM_SYNECDOCHE_SVG,
+    copy: {
+      eatPrefix: '偷偷藏好',
+      maskHeadline: `${safeName}偷偷藏进了小窝`,
+      adHeadline: `${safeName}顺手藏进了小窝`,
+      receiptTitle: `${safeName} · 小窝藏品条`,
+    },
+    uiTokens: preset.uiTokens,
+    theme: makeMascotTheme(preset.counterBg, preset.bubbleBg, preset.bubbleColor),
+    renderVisual: (mood, cls) => renderSpriteVisual(record.imageDataUrl, safeName, mood, cls),
+  };
+}
+
+export function registerCustomPetSkins(records: CustomPetSkinRecord[]): void {
+  customSkinRecords = records.filter(
+    (r) =>
+      r &&
+      isCustomPetSkinId(r.id) &&
+      typeof r.name === 'string' &&
+      typeof r.imageDataUrl === 'string' &&
+      r.imageDataUrl.startsWith('data:image/'),
+  );
+  customSkins = customSkinRecords.map(buildCustomPetSkin);
+}
+
+export function getCustomPetSkinRecords(): CustomPetSkinRecord[] {
+  return customSkinRecords;
+}
+
+export function getAllPetSkins(): PetSkin[] {
+  return [...PET_SKINS, ...customSkins];
+}
+
 export function getPetSkin(skinId?: string): PetSkin {
+  const all = getAllPetSkins();
   return (
-    PET_SKINS.find((skin) => skin.id === skinId) ??
-    PET_SKINS.find((skin) => skin.id === DEFAULT_PET_SKIN_ID) ??
+    all.find((skin) => skin.id === skinId) ??
+    all.find((skin) => skin.id === DEFAULT_PET_SKIN_ID) ??
     PET_SKINS[0]
   );
 }
