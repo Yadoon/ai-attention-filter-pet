@@ -15,6 +15,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "bench": "node scripts/bench-memory.mjs",
+    "bench:xhs": "node scripts/bench-xhs-softad.mjs",
     "postinstall": "node scripts/copy-ort.mjs && wxt prepare"
   },
   "dependencies": {

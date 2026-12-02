@@ -19,10 +19,68 @@ env.remoteHost = 'https://hf-mirror.com/';
 const DATA_PATH = path.resolve('.cache/chasm/val.jsonl');
 const RULES_PATH = path.resolve('src/engine/signal-rules.default.json');
 
-if (!fs.existsSync(DATA_PATH)) {
-  console.error('Missing .cache/chasm/val.jsonl — run CHASM extractor first.');
-  process.exit(1);
+/**
+ * Pure-Node POSIX tar reader that extracts only .json metadata files from CHASM shards,
+ * so `pnpm bench:xhs` is 100% self-contained on a fresh clone (zero Python/tar CLI needed).
+ */
+function extractJsonRowsFromTarBuffer(buf) {
+  const rows = [];
+  let offset = 0;
+  while (offset + 512 <= buf.length) {
+    const header = buf.subarray(offset, offset + 512);
+    if (header.every((b) => b === 0)) break;
+    const name = header.subarray(0, 100).toString('utf-8').replace(/\0.*$/, '');
+    const sizeOctal = header.subarray(124, 136).toString('utf-8').replace(/\0.*$/, '').trim();
+    const size = Number.parseInt(sizeOctal || '0', 8);
+    offset += 512;
+    if (size > 0 && name.endsWith('.json') && offset + size <= buf.length) {
+      try {
+        const text = buf.subarray(offset, offset + size).toString('utf-8');
+        rows.push(JSON.parse(text));
+      } catch {
+        // Ignore non-JSON or malformed entries.
+      }
+    }
+    offset += Math.ceil(size / 512) * 512;
+  }
+  return rows;
 }
+
+async function ensureChasmDataset() {
+  if (fs.existsSync(DATA_PATH)) return;
+  fs.mkdirSync(path.dirname(DATA_PATH), { recursive: true });
+  const hosts = ['https://hf-mirror.com', 'https://huggingface.co'];
+  const allRows = [];
+  console.log('Downloading CHASM Validation split (5 shards, MIT License)...');
+  for (let i = 0; i < 5; i++) {
+    let buf = null;
+    for (const host of hosts) {
+      const url = `${host}/datasets/Jingyi77/CHASM-Covert_Advertisement_on_RedNote/resolve/main/val/0000${i}.tar`;
+      try {
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        buf = Buffer.from(await res.arrayBuffer());
+        break;
+      } catch {
+        // Try fallback host.
+      }
+    }
+    if (!buf) {
+      throw new Error(`Failed to download CHASM val/0000${i}.tar from HuggingFace`);
+    }
+    const shardRows = extractJsonRowsFromTarBuffer(buf);
+    allRows.push(...shardRows);
+    console.log(`  shard 0000${i}.tar -> ${shardRows.length} notes`);
+  }
+  fs.writeFileSync(
+    DATA_PATH,
+    allRows.map((r) => JSON.stringify(r)).join('\n') + '\n',
+    'utf-8',
+  );
+  console.log(`Saved ${allRows.length} CHASM notes to ${DATA_PATH}`);
+}
+
+await ensureChasmDataset();
 
 const rulesPack = JSON.parse(fs.readFileSync(RULES_PATH, 'utf-8'));
 const xhsRules = rulesPack.platforms.xiaohongshu;
