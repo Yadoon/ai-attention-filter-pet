@@ -2,6 +2,29 @@
 
 All notable changes to **AT Pet** will be documented in this file.
 
+## [v0.2.0] - 2026-12-02
+
+**AT Pet** 品牌与体验全面升级版本：引入 **v5 分区护栏语义引擎**、**记忆体检面板**、**可插拔 `PetThemePack` 手账换肤体系**，并首批实装 **17 套原创透明底桌宠精灵**。
+
+### Added
+- **v5 语义记忆引擎与 B 站粗分区护栏**
+  - 新增 `src/engine/bilibili-zones.ts` 10 大粗分区映射与同分区 `+0.03` / 跨分区 `-0.06` 护栏，避免跨领域字面相近误伤。
+  - 在西湖大学 `MicroLens-1M` 公开数据集评测下，Recall 从 `40.6%` 提升至 **`51.5%`**，Precision 从 `81.3%` 提升至 **`82.9%`**，F1 达 **`63.5%`**。
+- **记忆体检面板（Memory Health）**
+  - 在抽屉「记忆」页直观展示 **长期慢记忆 / 短期快记忆 / 软遗忘 / 已退役毒样本** 实时分布，支持一键清理已退役样本或手动恢复单条样本权重。
+- **声明式 `PetThemePack` 手账 UI 与「小窝藏品」交互闭环**
+  - 悬浮抽屉重构为 **3-Tab 手账结构（`小窝 / 记忆 / 设置`）**，全面由 15 项 `--at-*` CSS 变量与 16px 统一线性借代 SVG 纹章驱动，切换宠物即时同步全局色板、卡片遮罩与藏品小票。
+  - 决策详情升级为纸质锯齿票尾的 **「小窝藏品条（Decision Receipt）」**。
+  - 全站文案升级为温和无贬损的动物藏宝叙事（`偷偷藏进了小窝 / 翻出来看 / 留在首页`），并为推广卡片遮罩补齐一键 **`翻出来看`** 恢复入口。
+- **17 套原创透明底精灵正式实装**
+  - **绒团鸮 1→6 进化系**：绒团鸮（默认）、星砂鸮、梦绒鸮、苔芽鸮、霜眠鸮、雷鸣鸮、墨镜鸮，以及沙漏小鸮、书签鸮、棉羽雪鸮。
+  - **莲梦貘系列**：莲梦貘、墨尾貘、荷舟貘。
+  - **生态通感伙伴**：静叶豚、便签刺猬、钢笔狐、云朵沙漏（同时保留经典皮肤向下兼容），配套 3 列图鉴皮肤选择器。
+- **B 站视频页右侧非视频特殊卡片收纳**
+  - 在「顺手藏起直播 / 番剧 / 课堂 / 游戏卡片」开关下，新增对 `.video-page-special-card-small`、`.video-page-game-card-small`、`.video-page-operator-card-small`、`.video-page-live-card-small` 的可逆折叠支持。
+- **美术管线与规范沉淀**
+  - 新增 [docs/art/ART_BIBLE.md](docs/art/ART_BIBLE.md)、[docs/art/UI_STYLE_GUIDE.md](docs/art/UI_STYLE_GUIDE.md)、可交互原型 [docs/art/ui-prototype.html](docs/art/ui-prototype.html) 及项目级美术指导 Skill（`.agents/skills/at-pet-art-direction/SKILL.md`）。
+
 ## [v0.1.0] - 2026-11-30
 
 **AT Pet** 首个完整闭环里程碑版本：实现纯本地 AI 注意力过滤、可解释决策、音轨防洗脑、跨设备云同步与客观 Benchmark 验证体系。
