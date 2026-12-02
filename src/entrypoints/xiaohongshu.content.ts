@@ -1,6 +1,7 @@
 import { XiaohongshuAdapter } from '@/adapters/xiaohongshu';
 import type { AdapterCallbacks, CardBinding } from '@/adapters/base';
 import { captureVideoAudioSample } from '@/engine/audio-fingerprint';
+import { isClickbaitTitle } from '@/engine/l1-rules';
 import type { NormalizedItem } from '@/types/item';
 import type {
   EvaluateBatchResponse,
@@ -8,6 +9,7 @@ import type {
   ExtensionMessage,
   FeedItemResponse,
   ImportDataResponse,
+  MatchBgmResponse,
   PetDataBackup,
   PetStatus,
   SyncNowResponse,
@@ -121,6 +123,12 @@ export default defineContentScript({
     let rescanTimer: number | null = null;
     let lastBackend: PetStatus['backend'] | null = null;
     let debugMode = false;
+    let enableAudioStyleGuard = true;
+    let enableAudioClap = false;
+    let clapReady = false;
+    let savedBgmCount = 0;
+    const checkedVideoSrc = new WeakMap<HTMLVideoElement, string>();
+    let bgmCheckInFlight = false;
 
     const scheduleRescanVisible = (delayMs = 180) => {
       if (rescanTimer !== null) window.clearTimeout(rescanTimer);
@@ -137,6 +145,10 @@ export default defineContentScript({
             const prevBackend = lastBackend;
             lastBackend = status.backend;
             debugMode = status.config.debugMode ?? false;
+            enableAudioStyleGuard = status.config.enableAudioStyleGuard ?? true;
+            enableAudioClap = status.config.enableAudioClap ?? false;
+            clapReady = Boolean(status.clapReady);
+            savedBgmCount = status.bgmFingerprints?.length ?? 0;
             pet.syncStatus(status);
             if (!debugMode) {
               adapter.clearAllDebugBadges();
@@ -161,6 +173,12 @@ export default defineContentScript({
         if (typeof patch.debugMode === 'boolean') {
           debugMode = patch.debugMode;
           if (!debugMode) adapter.clearAllDebugBadges();
+        }
+        if (typeof patch.enableAudioStyleGuard === 'boolean') {
+          enableAudioStyleGuard = patch.enableAudioStyleGuard;
+        }
+        if (typeof patch.enableAudioClap === 'boolean') {
+          enableAudioClap = patch.enableAudioClap;
         }
         void sendMessage({ type: 'UPDATE_CONFIG', patch })
           .then(() => {
@@ -261,7 +279,8 @@ export default defineContentScript({
           return { ok: false, message: '请先播放视频（需有声音），再点采集' };
         }
         pet.setListening(true);
-        const sample = await captureVideoAudioSample(activeVideo, 4000, onProgress, false).finally(
+        const wantPcm = enableAudioClap && clapReady;
+        const sample = await captureVideoAudioSample(activeVideo, 4000, onProgress, wantPcm).finally(
           () => {
             pet.setListening(false);
           },
@@ -277,6 +296,7 @@ export default defineContentScript({
           label,
           severity,
           embedding: Array.from(sample.fingerprint),
+          pcmInt16: sample.pcmInt16,
         });
         pet.triggerBgmDisgust();
         refreshPetStatus();
@@ -435,11 +455,86 @@ export default defineContentScript({
       }
     };
 
+    const runXhsVideoBgmCheck = async (video: HTMLVideoElement) => {
+      if (!enableAudioStyleGuard && savedBgmCount === 0) return;
+      if (bgmCheckInFlight || video.paused || video.ended || video.muted) return;
+      const srcKey = video.currentSrc || video.src || 'inline-video';
+      if (checkedVideoSrc.get(video) === srcKey) return;
+      checkedVideoSrc.set(video, srcKey);
+      bgmCheckInFlight = true;
+
+      try {
+        const pageTitle =
+          document.querySelector<HTMLElement>('#detail-title, .note-content .title, .title')?.textContent?.trim() ??
+          '';
+        pet.setListening(true);
+        const wantPcm = enableAudioClap && clapReady && savedBgmCount > 0;
+        const sample = await captureVideoAudioSample(video, 4000, undefined, wantPcm).finally(
+          () => {
+            pet.setListening(false);
+          },
+        );
+        if (!sample) return;
+
+        const diagBase = `[小红书视频] 鼓点:${sample.style.bassBeatScore.toFixed(2)} 循环:${sample.style.loopScore.toFixed(2)}${sample.style.isLikelySpeechOnly ? ' (人声)' : ''}`;
+        if (enableAudioStyleGuard && sample.style.hardDisgust) {
+          const reason = `触发L1:${sample.style.flags.join('+')}`;
+          pet.setAudioDiagnostic(`最近听歌 ${diagBase} → ${reason}`, true);
+          pet.triggerBgmDisgust();
+          return;
+        }
+
+        let matchInfo = '';
+        if (savedBgmCount > 0) {
+          const match = await sendMessage<MatchBgmResponse>({
+            type: 'MATCH_BGM_FINGERPRINT',
+            embedding: Array.from(sample.fingerprint),
+            pcmInt16: sample.pcmInt16,
+          });
+          if (match?.ok) {
+            matchInfo = ` 指纹:${match.score.toFixed(2)}${match.label ? `(${match.label})` : ''}`;
+          }
+          if (match?.ok && match.matched) {
+            if (
+              match.severity !== 'penalty' ||
+              isClickbaitTitle(pageTitle) ||
+              sample.style.bassBeatScore >= 0.45 ||
+              sample.style.loopScore >= 0.65
+            ) {
+              const reason = `命中BGM「${match.label ?? 'BGM'}」(${match.score.toFixed(2)})`;
+              pet.setAudioDiagnostic(`最近听歌 ${diagBase} → ${reason}`, true);
+              pet.triggerBgmDisgust();
+              return;
+            }
+          }
+        }
+        pet.setAudioDiagnostic(`最近听歌 ${diagBase}${matchInfo} → 正常`, false);
+      } finally {
+        bgmCheckInFlight = false;
+      }
+    };
+
+    const scanPlayingVideos = () => {
+      const videos = document.querySelectorAll<HTMLVideoElement>('video');
+      for (const video of videos) {
+        if (!video.dataset.afpBgmBound) {
+          video.dataset.afpBgmBound = '1';
+          video.addEventListener('playing', () => {
+            void runXhsVideoBgmCheck(video);
+          });
+        }
+        if (!video.paused && !video.ended && video.readyState >= 2) {
+          void runXhsVideoBgmCheck(video);
+        }
+      }
+    };
+
     const scheduleScan = (delayMs = 160) => {
       if (scanTimer !== null) window.clearTimeout(scanTimer);
       scanTimer = window.setTimeout(() => {
         scanTimer = null;
         void runScan();
+        scanPlayingVideos();
       }, delayMs);
     };
 
