@@ -329,10 +329,7 @@ export const PET_SKINS: PetSkin[] = [
       receiptTitle: '绒团鸮 · 小窝藏品条',
     },
     poses: {
-      idle: '/pets/owl-warm-idle.png',
-      curious: '/pets/owl-warm-curious.png',
-      happy: '/pets/owl-warm-happy.png',
-      turn: '/pets/owl-warm-turn.png',
+      idle: '/pets/owl-warm.png',
     },
     uiTokens: {
       mode: 'light',
@@ -352,18 +349,7 @@ export const PET_SKINS: PetSkin[] = [
       shadow: '0 16px 38px rgba(58, 43, 32, 0.16)',
     },
     theme: makeMascotTheme('#B07243', '#FAF5EB', '#3A2B20'),
-    renderVisual: (mood, cls) =>
-      renderSpriteVisual(
-        {
-          idle: '/pets/owl-warm-idle.png',
-          curious: '/pets/owl-warm-curious.png',
-          happy: '/pets/owl-warm-happy.png',
-          turn: '/pets/owl-warm-turn.png',
-        },
-        '绒团鸮',
-        mood,
-        cls,
-      ),
+    renderVisual: (mood, cls) => renderSpriteVisual('/pets/owl-warm.png', '绒团鸮', mood, cls),
   },
   {
     id: 'owl-stardust',

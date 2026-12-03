@@ -1203,30 +1203,34 @@ const STYLES = `
   }
 
   .pet-btn.layout-mascot .pet-face {
-    width: 96px;
-    height: 98px;
+    width: 100px;
+    height: 100px;
+  }
+
+  .pet-btn.layout-mascot .pet-sprite {
+    filter: drop-shadow(0 5px 9px rgba(42, 28, 18, 0.24));
   }
 
   .counter-pill {
     position: absolute;
     top: -4px;
     right: -4px;
-    min-width: 20px;
-    height: 20px;
+    min-width: 18px;
+    height: 18px;
     padding: 0 5px;
     border-radius: 999px;
     background: var(--counter-bg, #0284c7);
     color: var(--counter-color, #fff);
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 700;
-    line-height: 20px;
+    line-height: 18px;
     text-align: center;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
   }
 
   .pet-btn.layout-mascot .counter-pill {
-    top: 2px;
-    right: 4px;
+    top: -3px;
+    right: -3px;
   }
 
   .status-dot {
