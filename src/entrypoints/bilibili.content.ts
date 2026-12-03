@@ -3,6 +3,7 @@ import type { AdapterCallbacks, CardBinding } from '@/adapters/base';
 import {
   captureVideoAudioSample,
   fetchAndAnalyzeBiliHoverAudio,
+  findAllVideos,
   matchOverusedBgmTitle,
 } from '@/engine/audio-fingerprint';
 import { isClickbaitTitle } from '@/engine/l1-rules';
@@ -498,6 +499,47 @@ export default defineContentScript({
           // Ignore RPC error on unload.
         }
       },
+      onCaptureCardBgm: async (item, element, onProgress) => {
+        pet.setListening(true);
+        const wantPcm = enableAudioClap && clapReady;
+        try {
+          let sample = null;
+          let bgmTitle: string | undefined;
+          const cardVideos = findAllVideos(element);
+          const playingVideo = cardVideos.find(
+            (v) => !v.paused && !v.ended && v.readyState >= 2 && !v.muted,
+          );
+          if (playingVideo) {
+            sample = await captureVideoAudioSample(playingVideo, 4000, onProgress, wantPcm);
+          } else if (item.item_id.startsWith('BV')) {
+            onProgress(35);
+            const res = await fetchAndAnalyzeBiliHoverAudio(item.item_id, wantPcm);
+            sample = res.sample;
+            bgmTitle = res.bgmTitle;
+            onProgress(100);
+          }
+          if (!sample) {
+            const msg = `采集《${item.title.slice(0, 12)}》音轨失败`;
+            pet.setAudioDiagnostic(msg, false);
+            return { ok: false, message: msg };
+          }
+          const label = (bgmTitle || item.title).trim().slice(0, 14) || item.item_id;
+          await sendMessage({
+            type: 'ADD_BGM_FINGERPRINT',
+            label,
+            severity: 'block',
+            embedding: Array.from(sample.fingerprint),
+            pcmInt16: sample.pcmInt16,
+            sourceItemId: item.item_id,
+          });
+          pet.triggerBgmDisgust();
+          pet.setAudioDiagnostic(`已把卡片《${label}》的配乐收进小窝`, true);
+          refreshPetStatus();
+          return { ok: true, message: `已把《${label}》的配乐收进小窝` };
+        } finally {
+          pet.setListening(false);
+        }
+      },
     };
 
     async function processBindings(bindings: CardBinding[]): Promise<void> {
@@ -569,6 +611,19 @@ export default defineContentScript({
     }
 
     const attachVideoPageBgmMonitor = () => {
+      const isPlaybackPage =
+        window.location.pathname.startsWith('/video/') ||
+        window.location.pathname.startsWith('/bangumi/play/');
+      if (!isPlaybackPage) {
+        pet.setActiveVideoContext(null);
+        return;
+      }
+      const liveTitle =
+        document.querySelector<HTMLElement>('h1.video-title, .video-title, .mediainfo_mediaTitle__Zyiqh')?.textContent?.trim() ||
+        document.title.replace(/_哔哩哔哩.*$/, '').trim() ||
+        '当前 B 站视频';
+      pet.setActiveVideoContext(liveTitle);
+
       if (!window.location.pathname.startsWith('/video/')) return;
       const bvidMatch = window.location.pathname.match(/\/video\/(BV[0-9A-Za-z]+)/);
       const bvid = bvidMatch?.[1] ?? '';
@@ -596,13 +651,17 @@ export default defineContentScript({
           document.title.replace(/_哔哩哔哩.*$/, '').trim();
 
         // 2. Live 4-second audio sampling (fingerprint + Audio L1 physical style + optional CLAP PCM).
-        pet.setListening(true);
+        pet.setListening(true, pageTitle);
         const wantPcm = enableAudioClap && clapReady && savedBgmCount > 0;
-        const sample = await captureVideoAudioSample(video, 4000, undefined, wantPcm).finally(
-          () => {
-            pet.setListening(false);
-          },
-        );
+        const sample = await captureVideoAudioSample(
+          video,
+          4000,
+          undefined,
+          wantPcm,
+          (bars) => pet.updateListeningSpectrum(bars),
+        ).finally(() => {
+          pet.setListening(false);
+        });
         if (!sample) return;
 
         // Hard trigger #1: L1 physical style (heavy EDM bass beat or repetitive meme loop).

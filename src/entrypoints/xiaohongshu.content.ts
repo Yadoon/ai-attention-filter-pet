@@ -2,6 +2,7 @@ import { XiaohongshuAdapter } from '@/adapters/xiaohongshu';
 import type { AdapterCallbacks, CardBinding } from '@/adapters/base';
 import {
   captureVideoAudioSample,
+  decodeAndAnalyzeAudioBuffer,
   findActivePlayingVideo,
   findAllVideos,
 } from '@/engine/audio-fingerprint';
@@ -133,6 +134,84 @@ export default defineContentScript({
     let savedBgmCount = 0;
     const checkedVideoSrc = new WeakMap<HTMLVideoElement, string>();
     let bgmCheckInFlight = false;
+
+    const mseAudioCache = new Map<string, ArrayBuffer>();
+    const mseAudioWaiters = new Map<string, Array<(buf: ArrayBuffer) => void>>();
+
+    const getOrWaitMseAudio = (blobUrl: string, timeoutMs = 900): Promise<ArrayBuffer | null> => {
+      if (!blobUrl || !blobUrl.startsWith('blob:')) return Promise.resolve(null);
+      const cached = mseAudioCache.get(blobUrl);
+      if (cached) return Promise.resolve(cached);
+      return new Promise<ArrayBuffer | null>((resolve) => {
+        const list = mseAudioWaiters.get(blobUrl) ?? [];
+        const onArrive = (buf: ArrayBuffer) => {
+          window.clearTimeout(timer);
+          resolve(buf);
+        };
+        const timer = window.setTimeout(() => {
+          const curr = mseAudioWaiters.get(blobUrl);
+          if (curr) {
+            const idx = curr.indexOf(onArrive);
+            if (idx >= 0) curr.splice(idx, 1);
+          }
+          resolve(null);
+        }, timeoutMs);
+        list.push(onArrive);
+        mseAudioWaiters.set(blobUrl, list);
+      });
+    };
+
+    const sampleXhsVideo = async (
+      video: HTMLVideoElement,
+      wantPcm: boolean,
+      onProgress?: (pct: number) => void,
+      onSpectrum?: (bars: number[]) => void,
+    ) => {
+      const src = video.currentSrc || video.src || '';
+      if (src.startsWith('blob:')) {
+        const mseBuf = await getOrWaitMseAudio(src, video.muted ? 1100 : 350);
+        if (mseBuf) {
+          const decoded = await decodeAndAnalyzeAudioBuffer(
+            mseBuf,
+            wantPcm,
+            onProgress,
+            onSpectrum,
+          );
+          if (decoded) return decoded;
+        }
+      }
+      return captureVideoAudioSample(video, 4000, onProgress, wantPcm, onSpectrum);
+    };
+
+    window.addEventListener('message', (ev) => {
+      if (ev.source !== window || ev.origin !== window.location.origin) return;
+      const data = ev.data as
+        | { source?: string; blobUrl?: string; buffer?: ArrayBuffer }
+        | undefined;
+      if (
+        data?.source !== 'afp-mse-audio-tap' ||
+        !data.blobUrl ||
+        !(data.buffer instanceof ArrayBuffer)
+      ) {
+        return;
+      }
+      if (mseAudioCache.size >= 24) {
+        const oldestKey = mseAudioCache.keys().next().value;
+        if (oldestKey) mseAudioCache.delete(oldestKey);
+      }
+      mseAudioCache.set(data.blobUrl, data.buffer);
+      const waiters = mseAudioWaiters.get(data.blobUrl);
+      if (waiters && waiters.length > 0) {
+        mseAudioWaiters.delete(data.blobUrl);
+        for (const fn of waiters) fn(data.buffer);
+      }
+      const matchVideo = findAllVideos().find(
+        (v) => (v.currentSrc || v.src) === data.blobUrl && !v.paused && !v.ended,
+      );
+      if (matchVideo) {
+        void runXhsVideoBgmCheck(matchVideo);
+      }
+    });
 
     const scheduleRescanVisible = (delayMs = 180) => {
       if (rescanTimer !== null) window.clearTimeout(rescanTimer);
@@ -287,11 +366,11 @@ export default defineContentScript({
         }
         pet.setListening(true);
         const wantPcm = enableAudioClap && clapReady;
-        const sample = await captureVideoAudioSample(activeVideo, 4000, onProgress, wantPcm).finally(
-          () => {
-            pet.setListening(false);
-          },
-        );
+        const sample = await sampleXhsVideo(activeVideo, wantPcm, onProgress, (bars) =>
+          pet.updateListeningSpectrum(bars),
+        ).finally(() => {
+          pet.setListening(false);
+        });
         if (!sample) {
           return {
             ok: false,
@@ -310,7 +389,7 @@ export default defineContentScript({
         });
         pet.triggerBgmDisgust();
         refreshPetStatus();
-        const tag = severity === 'penalty' ? '滥用降权' : '硬拉黑';
+        const tag = severity === 'penalty' ? '记一笔' : '收进小窝';
         return { ok: true, message: `已收录「${label}」(${tag})` };
       },
       onRemoveBgm: async (id) => {
@@ -402,6 +481,43 @@ export default defineContentScript({
           scheduleRescanVisible(120);
         });
       },
+      onCaptureCardBgm: async (item, element, onProgress) => {
+        const cardVideos = findAllVideos(element);
+        const video =
+          cardVideos.find((v) => !v.paused && !v.ended && v.readyState >= 2) ??
+          cardVideos.find((v) => Boolean(v.currentSrc || v.src)) ??
+          cardVideos[0];
+        if (!video) {
+          const msg = `《${item.title.slice(0, 12)}》列表封面无预览音轨，请点开视频后采集`;
+          pet.setAudioDiagnostic(msg, false);
+          return { ok: false, message: msg };
+        }
+        pet.setListening(true, item.title);
+        const wantPcm = enableAudioClap && clapReady;
+        const sample = await sampleXhsVideo(video, wantPcm, onProgress, (bars) =>
+          pet.updateListeningSpectrum(bars),
+        ).finally(() => {
+          pet.setListening(false);
+        });
+        if (!sample) {
+          const msg = `采集《${item.title.slice(0, 12)}》音轨失败（请取消静音或刷新页面）`;
+          pet.setAudioDiagnostic(msg, false);
+          return { ok: false, message: msg };
+        }
+        const label = item.title.trim().slice(0, 14) || '小红书BGM';
+        await sendMessage({
+          type: 'ADD_BGM_FINGERPRINT',
+          label,
+          severity: 'block',
+          embedding: Array.from(sample.fingerprint),
+          pcmInt16: sample.pcmInt16,
+          sourceItemId: item.item_id,
+        });
+        pet.triggerBgmDisgust();
+        pet.setAudioDiagnostic(`已把卡片《${label}》的配乐收进小窝`, true);
+        refreshPetStatus();
+        return { ok: true, message: `已把《${label}》的配乐收进小窝` };
+      },
     };
 
     const runScan = async (forceRescan = false) => {
@@ -471,24 +587,22 @@ export default defineContentScript({
       if (!enableAudioStyleGuard && savedBgmCount === 0) return;
       if (bgmCheckInFlight || video.paused || video.ended) return;
       const srcKey = video.currentSrc || video.src || 'inline-video';
-      const hasHttpUrl = srcKey.startsWith('http://') || srcKey.startsWith('https://');
-      if (video.muted && !hasHttpUrl) return;
       if (checkedVideoSrc.get(video) === srcKey) return;
       const attemptsMap = failedAttempts.get(video) ?? new Map<string, number>();
-      if ((attemptsMap.get(srcKey) ?? 0) >= 2) return;
+      if ((attemptsMap.get(srcKey) ?? 0) >= 1) return;
       bgmCheckInFlight = true;
 
       try {
         const pageTitle =
-          document.querySelector<HTMLElement>('#detail-title, .note-content .title, .title')?.textContent?.trim() ??
-          '';
-        pet.setListening(true);
+          document.querySelector<HTMLElement>('#detail-title, .note-content .title, .title')?.textContent?.trim() ||
+          '小红书视频';
+        pet.setListening(true, pageTitle);
         const wantPcm = enableAudioClap && clapReady && savedBgmCount > 0;
-        const sample = await captureVideoAudioSample(video, 4000, undefined, wantPcm).finally(
-          () => {
-            pet.setListening(false);
-          },
-        );
+        const sample = await sampleXhsVideo(video, wantPcm, undefined, (bars) =>
+          pet.updateListeningSpectrum(bars),
+        ).finally(() => {
+          pet.setListening(false);
+        });
         if (!sample) {
           attemptsMap.set(srcKey, (attemptsMap.get(srcKey) ?? 0) + 1);
           failedAttempts.set(video, attemptsMap);
@@ -535,8 +649,28 @@ export default defineContentScript({
       }
     };
 
+    const syncXhsPlaybackContext = (videos: HTMLVideoElement[]) => {
+      const isRedVideo = window.location.pathname.startsWith('/red_video');
+      const isNoteDetail = /\/explore\/[0-9a-zA-Z]+/.test(window.location.pathname);
+      const modalVideo = document.querySelector<HTMLVideoElement>(
+        '.note-detail-mask video, #noteContainer video, .note-container video',
+      );
+      if (!isRedVideo && !modalVideo && !(isNoteDetail && videos.length > 0)) {
+        pet.setActiveVideoContext(null);
+        return;
+      }
+      const title =
+        document
+          .querySelector<HTMLElement>('#detail-title, .note-content .title, .title')
+          ?.textContent?.trim() ||
+        document.title.replace(/\s*-\s*小红书.*$/, '').trim() ||
+        '当前小红书视频';
+      pet.setActiveVideoContext(title);
+    };
+
     const scanPlayingVideos = () => {
       const videos = findAllVideos();
+      syncXhsPlaybackContext(videos);
       for (const video of videos) {
         if (!video.dataset.afpBgmBound) {
           video.dataset.afpBgmBound = '1';
@@ -576,6 +710,35 @@ export default defineContentScript({
       },
       { passive: true },
     );
+
+    document.addEventListener(
+      'playing',
+      (ev) => {
+        const target = ev.target;
+        if (target instanceof HTMLVideoElement) {
+          void runXhsVideoBgmCheck(target);
+        }
+      },
+      true,
+    );
+
+    document.addEventListener(
+      'pointerdown',
+      () => {
+        window.setTimeout(() => {
+          scanPlayingVideos();
+        }, 120);
+      },
+      { capture: true, once: true },
+    );
+
+    window.postMessage({ source: 'afp-mse-replay' }, window.location.origin);
+
+    window.setInterval(() => {
+      if (!bgmCheckInFlight) {
+        scanPlayingVideos();
+      }
+    }, 1500);
 
     scheduleScan(350);
   },

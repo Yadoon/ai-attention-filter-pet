@@ -171,47 +171,98 @@ export class XiaohongshuAdapter implements SiteAdapter {
       element.style.position = 'relative';
     }
 
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = FEED_BTN_CLASS;
-    btn.textContent = '藏进小窝';
-    btn.title = '让宠物把这类笔记藏进小窝';
-    Object.assign(btn.style, {
+    const bar = document.createElement('div');
+    bar.className = FEED_BTN_CLASS;
+    Object.assign(bar.style, {
       position: 'absolute',
       top: '8px',
       right: '8px',
       zIndex: '12',
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '5px',
+      opacity: '0',
+      transition: 'opacity 140ms ease',
+      pointerEvents: 'auto',
+    });
+
+    const pillStyle: Partial<CSSStyleDeclaration> = {
       padding: '3px 8px',
       borderRadius: '999px',
       border: '1px solid rgba(255, 255, 255, 0.55)',
-      background: 'rgba(28, 25, 23, 0.68)',
+      background: 'rgba(28, 25, 23, 0.72)',
       color: '#FAF5EB',
       fontSize: '11px',
       fontWeight: '600',
       cursor: 'pointer',
-      opacity: '0',
-      transition: 'opacity 140ms ease, transform 120ms ease',
       backdropFilter: 'blur(6px)',
-      WebkitBackdropFilter: 'blur(6px)',
-      pointerEvents: 'auto',
-    });
-
-    const showBtn = () => {
-      btn.style.opacity = '1';
+      lineHeight: '1.3',
     };
-    const hideBtn = () => {
-      btn.style.opacity = '0';
-    };
-    element.addEventListener('mouseenter', showBtn);
-    element.addEventListener('mouseleave', hideBtn);
 
+    let bgmBusy = false;
+
+    if (callbacks.onCaptureCardBgm && item.media_type === 'video') {
+      const bgmBtn = document.createElement('button');
+      bgmBtn.type = 'button';
+      bgmBtn.textContent = '🎵 BGM';
+      bgmBtn.title = `收录《${item.title.slice(0, 18)}》的 4 秒 BGM 到音轨库`;
+      Object.assign(bgmBtn.style, pillStyle, {
+        borderColor: 'rgba(251, 191, 36, 0.7)',
+        color: '#FDE68A',
+      });
+      bgmBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (bgmBusy || !callbacks.onCaptureCardBgm) return;
+        bgmBusy = true;
+        bgmBtn.disabled = true;
+        bar.style.opacity = '1';
+        bgmBtn.textContent = '🎵 0%';
+        void callbacks
+          .onCaptureCardBgm(item, element, (pct) => {
+            bgmBtn.textContent = `🎵 ${pct}%`;
+          })
+          .then((res) => {
+            bgmBtn.textContent = res.ok ? '✓ 已收录' : '× 失败';
+            bgmBtn.title = res.message;
+            window.setTimeout(() => {
+              bgmBusy = false;
+              bgmBtn.disabled = false;
+              bgmBtn.textContent = '🎵 BGM';
+              bgmBtn.title = `收录《${item.title.slice(0, 18)}》的 4 秒 BGM 到音轨库`;
+            }, 2200);
+          })
+          .catch(() => {
+            bgmBusy = false;
+            bgmBtn.disabled = false;
+            bgmBtn.textContent = '🎵 BGM';
+          });
+      });
+      bar.appendChild(bgmBtn);
+    }
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = '藏进小窝';
+    btn.title = '让宠物把这类笔记藏进小窝';
+    Object.assign(btn.style, pillStyle);
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
       callbacks.onFeed(item, element);
     });
+    bar.appendChild(btn);
 
-    element.appendChild(btn);
+    const showBtn = () => {
+      bar.style.opacity = '1';
+    };
+    const hideBtn = () => {
+      if (!bgmBusy) bar.style.opacity = '0';
+    };
+    element.addEventListener('mouseenter', showBtn);
+    element.addEventListener('mouseleave', hideBtn);
+
+    element.appendChild(bar);
   }
 
   /**

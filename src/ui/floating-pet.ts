@@ -117,16 +117,16 @@ const STYLES = `
     display: flex;
   }
 
-  /* Quick hover dock right beside the pet for 1-click BGM capture */
+  /* Quick hover dock right beside the pet — shown ONLY on video playback pages/modals */
   .pet-quick-dock {
     position: absolute;
     right: 0;
-    bottom: calc(100% + 4px);
-    display: flex;
-    align-items: center;
+    bottom: calc(100% + 6px);
+    display: none;
+    flex-direction: column;
     gap: 5px;
-    padding: 5px 7px;
-    border-radius: 999px;
+    padding: 7px 9px;
+    border-radius: 14px;
     background: var(--at-bg, #FAF5EB);
     border: 1px solid var(--at-border, #E5D9C3);
     box-shadow: 0 8px 22px rgba(58, 43, 32, 0.18);
@@ -136,6 +136,94 @@ const STYLES = `
     transform: translateY(4px) scale(0.96);
     transition: opacity 160ms ease, transform 160ms ease;
     z-index: 3;
+  }
+
+  .pet-quick-dock.has-target,
+  .pet-quick-dock.is-listening {
+    display: flex;
+  }
+
+  .pet-quick-dock:not(.has-target) .pet-dock-actions {
+    display: none;
+  }
+
+  .pet-dock-target {
+    font-size: 10px;
+    color: var(--at-muted, #857462);
+    max-width: 210px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.3;
+  }
+
+  .pet-eq {
+    display: none;
+    align-items: flex-end;
+    gap: 3px;
+    height: 22px;
+    padding: 3px 6px;
+    border-radius: 8px;
+    background: var(--at-surface, #FFFDF8);
+    border: 1px solid var(--at-border, #E5D9C3);
+  }
+
+  .pet-quick-dock.is-listening .pet-eq {
+    display: flex;
+  }
+
+  .pet-eq-bar {
+    flex: 1;
+    min-width: 4px;
+    height: 18%;
+    border-radius: 999px;
+    background: linear-gradient(180deg, var(--at-accent, #C27B3A), var(--at-positive, #6E8F6A));
+    transition: height 85ms ease-out;
+  }
+
+  .listen-pill {
+    position: absolute;
+    left: 50%;
+    bottom: -7px;
+    transform: translateX(-50%);
+    display: none;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--at-bg, #FAF5EB);
+    border: 1px solid var(--at-accent, #C27B3A);
+    color: var(--at-accent, #C27B3A);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 15px;
+    white-space: nowrap;
+    box-shadow: 0 2px 8px rgba(58, 43, 32, 0.2);
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  .pet-btn.listening .listen-pill {
+    display: inline-flex;
+  }
+
+  .listen-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--at-accent, #C27B3A);
+    animation: listenPulse 1s ease-in-out infinite;
+  }
+
+  @keyframes listenPulse {
+    0%, 100% { opacity: 0.35; transform: scale(0.8); }
+    50% { opacity: 1; transform: scale(1.15); }
+  }
+
+  .pet-dock-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
   }
 
   .wrap.anchor-left .pet-quick-dock {
@@ -1238,8 +1326,13 @@ export class FloatingPetController {
   private bgmQuickBlockBtn: HTMLButtonElement | null = null;
   private bgmQuickPenaltyBtn: HTMLButtonElement | null = null;
   private petQuickDockEl: HTMLDivElement | null = null;
+  private petDockTargetEl: HTMLDivElement | null = null;
+  private petEqBarEls: HTMLSpanElement[] = [];
   private petDockBlockBtn: HTMLButtonElement | null = null;
   private petDockPenaltyBtn: HTMLButtonElement | null = null;
+  private activeVideoTitle: string | null = null;
+  private listeningTitle: string | null = null;
+  private listeningWatchdog: number | null = null;
   private ruleInputEl: HTMLInputElement | null = null;
   private syncDislikeInput: HTMLInputElement | null = null;
   private hideAdsInput: HTMLInputElement | null = null;
@@ -1353,12 +1446,12 @@ export class FloatingPetController {
 
           <div class="slider-box" style="padding:8px 10px">
             <div class="section-title" style="margin-bottom:6px">
-              <span>收录当前视频 BGM 到音轨库</span>
+              <span>把当前视频配乐收进小窝</span>
               <span style="font-weight:400;font-size:10px">采样 4 秒</span>
             </div>
             <div class="backup-row">
-              <button type="button" class="backup-btn" data-role="bgm-quick-block" style="border-color:var(--at-danger);color:var(--at-danger)" title="下次听到这段音乐直接判定厌恶">硬拉黑（4秒）</button>
-              <button type="button" class="backup-btn" data-role="bgm-quick-penalty" style="border-color:var(--at-accent);color:var(--at-accent)" title="标记为高频滥用曲，结合标题或强鼓点触发">滥用降权（4秒）</button>
+              <button type="button" class="backup-btn" data-role="bgm-quick-block" style="border-color:var(--at-danger);color:var(--at-danger)" title="采样 4 秒把这段配乐收进小窝，以后听到会捂耳提醒">收进小窝（4秒）</button>
+              <button type="button" class="backup-btn" data-role="bgm-quick-penalty" style="border-color:var(--at-accent);color:var(--at-accent)" title="给这段高频配乐记一笔，结合标题或强鼓点温和提醒">记一笔（4秒）</button>
             </div>
             <div class="backup-msg" data-role="bgm-quick-msg"></div>
           </div>
@@ -1419,10 +1512,10 @@ export class FloatingPetController {
           </div>
 
           <div>
-            <div class="section-title"><span>音轨指纹库（硬拉黑 / 滥用降权）</span></div>
+            <div class="section-title"><span>小窝配乐集（收进小窝 / 记一笔）</span></div>
             <div class="backup-row" style="margin-bottom:6px">
-              <button type="button" class="backup-btn" data-role="bgm-capture-btn" style="border-color:var(--at-danger);color:var(--at-danger)">硬拉黑（4秒）</button>
-              <button type="button" class="backup-btn" data-role="bgm-penalty-btn" style="border-color:var(--at-accent);color:var(--at-accent)">滥用降权（4秒）</button>
+              <button type="button" class="backup-btn" data-role="bgm-capture-btn" style="border-color:var(--at-danger);color:var(--at-danger)">收进小窝（4秒）</button>
+              <button type="button" class="backup-btn" data-role="bgm-penalty-btn" style="border-color:var(--at-accent);color:var(--at-accent)">记一笔（4秒）</button>
             </div>
             <label class="toggle-row" style="margin-bottom:6px">
               <span>音频大模型 CLAP（风格泛化 · <span data-role="clap-status" style="color:var(--at-muted)">未开启</span>）</span>
@@ -1537,14 +1630,21 @@ export class FloatingPetController {
       </div>
 
       <div class="pet-quick-dock" data-role="pet-quick-dock">
-        <button type="button" class="pet-dock-btn danger" data-role="pet-dock-block" title="采集当前视频 4 秒 BGM 并硬拉黑进音轨模型">🎵 拉黑BGM</button>
-        <button type="button" class="pet-dock-btn accent" data-role="pet-dock-penalty" title="采集当前视频 4 秒 BGM 标记为滥用降权">🏷 降权</button>
+        <div class="pet-dock-target" data-role="pet-dock-target">🎧 正在听当前视频</div>
+        <div class="pet-eq" data-role="pet-eq" aria-hidden="true">
+          ${Array.from({ length: 12 }, () => '<span class="pet-eq-bar"></span>').join('')}
+        </div>
+        <div class="pet-dock-actions">
+          <button type="button" class="pet-dock-btn danger" data-role="pet-dock-block" title="采样 4 秒把这段配乐收进小窝，以后听到会捂耳提醒">🎵 收进小窝</button>
+          <button type="button" class="pet-dock-btn accent" data-role="pet-dock-penalty" title="给这段高频配乐记一笔，温和提醒">🔖 记一笔</button>
+        </div>
       </div>
 
       <button type="button" class="pet-btn" title="点击展开面板，按住可拖动桌宠">
         ${this.activeSkin.renderVisual('idle')}
         <span class="counter-pill" data-role="counter">0</span>
         <span class="status-dot degraded" data-role="dot"></span>
+        <span class="listen-pill" data-role="listen-pill"><span class="listen-dot"></span>偷听中</span>
       </button>
     `;
 
@@ -1610,6 +1710,8 @@ export class FloatingPetController {
     this.bgmQuickBlockBtn = shadow.querySelector('[data-role="bgm-quick-block"]');
     this.bgmQuickPenaltyBtn = shadow.querySelector('[data-role="bgm-quick-penalty"]');
     this.petQuickDockEl = shadow.querySelector('[data-role="pet-quick-dock"]');
+    this.petDockTargetEl = shadow.querySelector('[data-role="pet-dock-target"]');
+    this.petEqBarEls = Array.from(shadow.querySelectorAll<HTMLSpanElement>('.pet-eq-bar'));
     this.petDockBlockBtn = shadow.querySelector('[data-role="pet-dock-block"]');
     this.petDockPenaltyBtn = shadow.querySelector('[data-role="pet-dock-penalty"]');
     this.ruleInputEl = shadow.querySelector('[data-role="rule-input"]');
@@ -1697,10 +1799,10 @@ export class FloatingPetController {
       for (const b of btns) b.disabled = true;
       this.petQuickDockEl?.classList.add('busy');
       if (this.petDockBlockBtn) {
-        this.petDockBlockBtn.textContent = severity === 'block' ? '听歌中 0%' : '🎵 拉黑BGM';
+        this.petDockBlockBtn.textContent = severity === 'block' ? '听歌中 0%' : '🎵 收进小窝';
       }
       if (this.petDockPenaltyBtn) {
-        this.petDockPenaltyBtn.textContent = severity === 'penalty' ? '听歌中 0%' : '🏷 降权';
+        this.petDockPenaltyBtn.textContent = severity === 'penalty' ? '听歌中 0%' : '🔖 记一笔';
       }
       setBgmStatusMsg('正在聆听当前视频音轨 0%…', false);
       void this.options
@@ -1722,8 +1824,8 @@ export class FloatingPetController {
           this.petQuickDockEl?.classList.add('flash');
           window.setTimeout(() => {
             this.petQuickDockEl?.classList.remove('flash');
-            if (this.petDockBlockBtn) this.petDockBlockBtn.textContent = '🎵 拉黑BGM';
-            if (this.petDockPenaltyBtn) this.petDockPenaltyBtn.textContent = '🏷 降权';
+            if (this.petDockBlockBtn) this.petDockBlockBtn.textContent = '🎵 收进小窝';
+            if (this.petDockPenaltyBtn) this.petDockPenaltyBtn.textContent = '🔖 记一笔';
           }, 2200);
         })
         .finally(() => {
@@ -2065,6 +2167,46 @@ export class FloatingPetController {
     const nearTop = rect.top < 420;
     this.wrapEl.classList.toggle('anchor-left', nearLeft);
     this.wrapEl.classList.toggle('anchor-top', nearTop);
+  }
+
+  /**
+   * Show the pet hover quick-capture dock ONLY on single-video playback contexts
+   * (never on multi-card list pages) and display which exact video is being heard.
+   */
+  setActiveVideoContext(title: string | null): void {
+    const clean = title?.trim() ?? '';
+    this.activeVideoTitle = clean || null;
+    if (!this.petQuickDockEl) return;
+    this.petQuickDockEl.classList.toggle('has-target', Boolean(this.activeVideoTitle));
+    this.refreshDockTargetLabel();
+  }
+
+  private refreshDockTargetLabel(): void {
+    if (!this.petDockTargetEl) return;
+    if (this.currentMood === 'listening') {
+      const t = this.listeningTitle || this.activeVideoTitle || '当前视频配乐';
+      const label = t.length > 18 ? `${t.slice(0, 18)}…` : t;
+      this.petDockTargetEl.textContent = `🎧 偷听中：《${label}》`;
+      this.petDockTargetEl.title = `正在偷听：${t}`;
+      return;
+    }
+    if (this.activeVideoTitle) {
+      const label =
+        this.activeVideoTitle.length > 18
+          ? `${this.activeVideoTitle.slice(0, 18)}…`
+          : this.activeVideoTitle;
+      this.petDockTargetEl.textContent = `🎧 正在听：《${label}》`;
+      this.petDockTargetEl.title = `当前识别目标：${this.activeVideoTitle}`;
+    }
+  }
+
+  updateListeningSpectrum(bars: number[]): void {
+    if (this.petEqBarEls.length === 0) return;
+    for (let i = 0; i < this.petEqBarEls.length; i++) {
+      const v = bars[i] ?? 0.12;
+      const pct = Math.max(12, Math.min(100, Math.round(v * 100)));
+      this.petEqBarEls[i].style.height = `${pct}%`;
+    }
   }
 
   /**
@@ -2823,21 +2965,42 @@ export class FloatingPetController {
     this.playMood('spitting');
   }
 
-  setListening(active: boolean): void {
+  setListening(active: boolean, title?: string): void {
     if (!this.petBtnEl) return;
+    if (this.listeningWatchdog !== null) {
+      window.clearTimeout(this.listeningWatchdog);
+      this.listeningWatchdog = null;
+    }
     if (active) {
       if (this.animTimer !== null) {
         window.clearTimeout(this.animTimer);
         this.animTimer = null;
       }
+      this.listeningTitle = title?.trim() || null;
       this.currentMood = 'listening';
       this.petBtnEl.classList.remove('eating', 'spitting', 'disgusted');
       this.petBtnEl.classList.add('listening');
+      this.petQuickDockEl?.classList.add('is-listening');
       this.replaceSvg('listening');
+      this.refreshDockTargetLabel();
+      // Safety watchdog so the owl can never get stuck in "偷听中" if a capture hangs.
+      this.listeningWatchdog = window.setTimeout(() => {
+        this.listeningWatchdog = null;
+        if (this.currentMood === 'listening') {
+          this.setListening(false);
+        }
+      }, 8500);
     } else if (this.currentMood === 'listening') {
+      this.listeningTitle = null;
       this.currentMood = 'idle';
       this.petBtnEl.classList.remove('listening');
+      this.petQuickDockEl?.classList.remove('is-listening');
+      this.updateListeningSpectrum(new Array(12).fill(0.14));
       this.replaceSvg('idle');
+      this.refreshDockTargetLabel();
+    } else {
+      this.listeningTitle = null;
+      this.petQuickDockEl?.classList.remove('is-listening');
     }
   }
 

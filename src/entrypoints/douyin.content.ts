@@ -2,6 +2,7 @@ import { DouyinAdapter } from '@/adapters/douyin';
 import type { AdapterCallbacks, CardBinding } from '@/adapters/base';
 import {
   captureVideoAudioSample,
+  decodeAndAnalyzeAudioBuffer,
   findActivePlayingVideo,
   findAllVideos,
 } from '@/engine/audio-fingerprint';
@@ -133,6 +134,86 @@ export default defineContentScript({
     let savedBgmCount = 0;
     const checkedVideoSrc = new WeakMap<HTMLVideoElement, string>();
     let bgmCheckInFlight = false;
+
+    // Receive decrypted MSE audio chunks from MAIN-world `mse-audio-proxy.content.ts`
+    // (100% mute-immune, CORS-immune, zero extra network requests).
+    const mseAudioCache = new Map<string, ArrayBuffer>();
+    const mseAudioWaiters = new Map<string, Array<(buf: ArrayBuffer) => void>>();
+
+    const getOrWaitMseAudio = (blobUrl: string, timeoutMs = 900): Promise<ArrayBuffer | null> => {
+      if (!blobUrl || !blobUrl.startsWith('blob:')) return Promise.resolve(null);
+      const cached = mseAudioCache.get(blobUrl);
+      if (cached) return Promise.resolve(cached);
+      return new Promise<ArrayBuffer | null>((resolve) => {
+        const list = mseAudioWaiters.get(blobUrl) ?? [];
+        const onArrive = (buf: ArrayBuffer) => {
+          window.clearTimeout(timer);
+          resolve(buf);
+        };
+        const timer = window.setTimeout(() => {
+          const curr = mseAudioWaiters.get(blobUrl);
+          if (curr) {
+            const idx = curr.indexOf(onArrive);
+            if (idx >= 0) curr.splice(idx, 1);
+          }
+          resolve(null);
+        }, timeoutMs);
+        list.push(onArrive);
+        mseAudioWaiters.set(blobUrl, list);
+      });
+    };
+
+    const sampleDouyinVideo = async (
+      video: HTMLVideoElement,
+      wantPcm: boolean,
+      onProgress?: (pct: number) => void,
+      onSpectrum?: (bars: number[]) => void,
+    ) => {
+      const src = video.currentSrc || video.src || '';
+      if (src.startsWith('blob:')) {
+        const mseBuf = await getOrWaitMseAudio(src, video.muted ? 1100 : 350);
+        if (mseBuf) {
+          const decoded = await decodeAndAnalyzeAudioBuffer(
+            mseBuf,
+            wantPcm,
+            onProgress,
+            onSpectrum,
+          );
+          if (decoded) return decoded;
+        }
+      }
+      return captureVideoAudioSample(video, 4000, onProgress, wantPcm, onSpectrum);
+    };
+
+    window.addEventListener('message', (ev) => {
+      if (ev.source !== window || ev.origin !== window.location.origin) return;
+      const data = ev.data as
+        | { source?: string; blobUrl?: string; buffer?: ArrayBuffer }
+        | undefined;
+      if (
+        data?.source !== 'afp-mse-audio-tap' ||
+        !data.blobUrl ||
+        !(data.buffer instanceof ArrayBuffer)
+      ) {
+        return;
+      }
+      if (mseAudioCache.size >= 24) {
+        const oldestKey = mseAudioCache.keys().next().value;
+        if (oldestKey) mseAudioCache.delete(oldestKey);
+      }
+      mseAudioCache.set(data.blobUrl, data.buffer);
+      const waiters = mseAudioWaiters.get(data.blobUrl);
+      if (waiters && waiters.length > 0) {
+        mseAudioWaiters.delete(data.blobUrl);
+        for (const fn of waiters) fn(data.buffer);
+      }
+      const matchVideo = findAllVideos().find(
+        (v) => (v.currentSrc || v.src) === data.blobUrl && !v.paused && !v.ended,
+      );
+      if (matchVideo) {
+        void runDouyinVideoBgmCheck(matchVideo);
+      }
+    });
 
     const scheduleRescanVisible = (delayMs = 180) => {
       if (rescanTimer !== null) window.clearTimeout(rescanTimer);
@@ -287,11 +368,11 @@ export default defineContentScript({
         }
         pet.setListening(true);
         const wantPcm = enableAudioClap && clapReady;
-        const sample = await captureVideoAudioSample(activeVideo, 4000, onProgress, wantPcm).finally(
-          () => {
-            pet.setListening(false);
-          },
-        );
+        const sample = await sampleDouyinVideo(activeVideo, wantPcm, onProgress, (bars) =>
+          pet.updateListeningSpectrum(bars),
+        ).finally(() => {
+          pet.setListening(false);
+        });
         if (!sample) {
           return {
             ok: false,
@@ -312,7 +393,7 @@ export default defineContentScript({
         });
         pet.triggerBgmDisgust();
         refreshPetStatus();
-        const tag = severity === 'penalty' ? '滥用降权' : '硬拉黑';
+        const tag = severity === 'penalty' ? '记一笔' : '收进小窝';
         return { ok: true, message: `已收录「${label}」(${tag})` };
       },
       onRemoveBgm: async (id) => {
@@ -404,6 +485,48 @@ export default defineContentScript({
           scheduleRescanVisible(120);
         });
       },
+      onCaptureCardBgm: async (item, element, onProgress) => {
+        let cardVideos = findAllVideos(element);
+        if (cardVideos.length === 0) {
+          // Give Douyin's hover preview player a brief moment to mount <video>.
+          await new Promise((r) => window.setTimeout(r, 350));
+          cardVideos = findAllVideos(element);
+        }
+        const video =
+          cardVideos.find((v) => !v.paused && !v.ended && v.readyState >= 2) ??
+          cardVideos.find((v) => Boolean(v.currentSrc || v.src)) ??
+          cardVideos[0];
+        if (!video) {
+          const msg = `《${item.title.slice(0, 12)}》未检测到预览视频，请先悬停待画面起播或点开视频`;
+          pet.setAudioDiagnostic(msg, false);
+          return { ok: false, message: msg };
+        }
+        pet.setListening(true, item.title);
+        const wantPcm = enableAudioClap && clapReady;
+        const sample = await sampleDouyinVideo(video, wantPcm, onProgress, (bars) =>
+          pet.updateListeningSpectrum(bars),
+        ).finally(() => {
+          pet.setListening(false);
+        });
+        if (!sample) {
+          const msg = `采集《${item.title.slice(0, 12)}》音轨失败（请取消静音或刷新页面）`;
+          pet.setAudioDiagnostic(msg, false);
+          return { ok: false, message: msg };
+        }
+        const label = item.title.trim().slice(0, 14) || '抖音BGM';
+        await sendMessage({
+          type: 'ADD_BGM_FINGERPRINT',
+          label,
+          severity: 'block',
+          embedding: Array.from(sample.fingerprint),
+          pcmInt16: sample.pcmInt16,
+          sourceItemId: item.item_id,
+        });
+        pet.triggerBgmDisgust();
+        pet.setAudioDiagnostic(`已把卡片《${label}》的配乐收进小窝`, true);
+        refreshPetStatus();
+        return { ok: true, message: `已把《${label}》的配乐收进小窝` };
+      },
     };
 
     const runScan = async (forceRescan = false) => {
@@ -412,6 +535,48 @@ export default defineContentScript({
 
       for (const binding of discovered) {
         adapter.attachFeedButton(binding, callbacks);
+        if (!binding.element.dataset.afpHoverListenBound) {
+          binding.element.dataset.afpHoverListenBound = '1';
+          let hoverTimer: number | null = null;
+          binding.element.addEventListener('mouseenter', () => {
+            if (hoverTimer !== null) window.clearTimeout(hoverTimer);
+            const tryListenHoveredCard = (retryLeft: number) => {
+              const cardRect = binding.element.getBoundingClientRect();
+              let v = findAllVideos(binding.element).find(
+                (el) => !el.paused && !el.ended && el.readyState >= 2,
+              );
+              // Also catch portal-mounted preview <video> positioned directly over this card.
+              if (!v) {
+                v = findAllVideos().find((el) => {
+                  if (el.paused || el.ended || el.readyState < 2) return false;
+                  const r = el.getBoundingClientRect();
+                  const cx = (r.left + r.right) / 2;
+                  const cy = (r.top + r.bottom) / 2;
+                  return (
+                    r.width >= 120 &&
+                    r.height >= 80 &&
+                    cx >= cardRect.left &&
+                    cx <= cardRect.right &&
+                    cy >= cardRect.top &&
+                    cy <= cardRect.bottom
+                  );
+                });
+              }
+              if (v) {
+                void runDouyinVideoBgmCheck(v, binding.item.item_id, binding.item.title);
+              } else if (retryLeft > 0) {
+                hoverTimer = window.setTimeout(() => tryListenHoveredCard(retryLeft - 1), 650);
+              }
+            };
+            hoverTimer = window.setTimeout(() => tryListenHoveredCard(2), 450);
+          });
+          binding.element.addEventListener('mouseleave', () => {
+            if (hoverTimer !== null) {
+              window.clearTimeout(hoverTimer);
+              hoverTimer = null;
+            }
+          });
+        }
         const cardKey = `${binding.item.item_id}:${binding.item.title}`;
         if (
           !forceRescan &&
@@ -469,33 +634,58 @@ export default defineContentScript({
 
     const failedAttempts = new WeakMap<HTMLVideoElement, Map<string, number>>();
 
-    const runDouyinVideoBgmCheck = async (video: HTMLVideoElement) => {
+    const extractTitleNearVideo = (video: HTMLVideoElement): string => {
+      const card = video.closest<HTMLElement>('[data-afp-douyin-id]');
+      if (card) {
+        const desc = card.querySelector<HTMLElement>('[data-e2e="video-desc"], [data-e2e="video-title"], h3, h2')?.textContent?.trim();
+        if (desc && desc.length >= 4) return desc;
+        const raw = (card.textContent ?? '').replace(/🎵\s*BGM|藏进小窝/g, '').trim();
+        if (raw.length >= 4) return raw.slice(0, 28);
+      }
+      return (
+        document
+          .querySelector<HTMLElement>('[data-e2e="video-desc"], [data-e2e="video-title"]')
+          ?.textContent?.trim() ||
+        '抖音视频'
+      );
+    };
+
+    const runDouyinVideoBgmCheck = async (
+      video: HTMLVideoElement,
+      explicitCardId?: string,
+      explicitTitle?: string,
+    ) => {
       if (!enableAudioStyleGuard && savedBgmCount === 0) return;
       if (bgmCheckInFlight || video.paused || video.ended) return;
-      const srcKey = video.currentSrc || video.src || 'dy-video';
-      const hasHttpUrl = srcKey.startsWith('http://') || srcKey.startsWith('https://');
-      if (video.muted && !hasHttpUrl) return;
+      const cardId =
+        explicitCardId ?? video.closest<HTMLElement>('[data-afp-douyin-id]')?.dataset.afpDouyinId ?? '';
+      const srcKey = `${cardId}:${video.currentSrc || video.src || 'dy-video'}`;
       if (checkedVideoSrc.get(video) === srcKey) return;
       const attemptsMap = failedAttempts.get(video) ?? new Map<string, number>();
-      if ((attemptsMap.get(srcKey) ?? 0) >= 2) return;
+      if ((attemptsMap.get(srcKey) ?? 0) >= 1) return;
       bgmCheckInFlight = true;
 
       try {
-        const pageTitle =
-          document
-            .querySelector<HTMLElement>('[data-e2e="video-desc"], [data-e2e="video-title"]')
-            ?.textContent?.trim() ?? '';
-        pet.setListening(true);
+        const pageTitle = explicitTitle?.trim() || extractTitleNearVideo(video);
+        pet.setListening(true, pageTitle);
         const wantPcm = enableAudioClap && clapReady && savedBgmCount > 0;
-        const sample = await captureVideoAudioSample(video, 4000, undefined, wantPcm).finally(
-          () => {
-            pet.setListening(false);
-          },
-        );
+        const sample = await sampleDouyinVideo(video, wantPcm, undefined, (bars) =>
+          pet.updateListeningSpectrum(bars),
+        ).finally(() => {
+          pet.setListening(false);
+        });
         if (!sample) {
           attemptsMap.set(srcKey, (attemptsMap.get(srcKey) ?? 0) + 1);
           failedAttempts.set(video, attemptsMap);
-          pet.setAudioDiagnostic('[抖音视频] 暂未采集到有效音轨（请确认取消静音或刷新页面）', false);
+          const hint = video.muted
+            ? '静音预览受浏览器策略限制，点一下页面或取消静音即可听歌'
+            : '暂未采集到有效音轨';
+          console.info('[AFP Audio] Douyin capture null:', {
+            title: pageTitle.slice(0, 20),
+            muted: video.muted,
+            src: (video.currentSrc || video.src).slice(0, 48),
+          });
+          pet.setAudioDiagnostic(`[抖音] 《${pageTitle.slice(0, 12)}》${hint}`, false);
           return;
         }
         checkedVideoSrc.set(video, srcKey);
@@ -538,8 +728,30 @@ export default defineContentScript({
       }
     };
 
+    const syncDouyinPlaybackContext = (videos: HTMLVideoElement[]) => {
+      const url = window.location.href;
+      const isDetailUrl = /\/video\/\d+/.test(url) || url.includes('modal_id=');
+      const vh = window.innerHeight || 720;
+      const hasFullPlayer = videos.some((v) => {
+        const r = v.getBoundingClientRect();
+        return r.height >= vh * 0.55 && r.width >= 260 && r.bottom > 0 && r.top < vh;
+      });
+      if (!isDetailUrl && !hasFullPlayer) {
+        pet.setActiveVideoContext(null);
+        return;
+      }
+      const title =
+        document
+          .querySelector<HTMLElement>('[data-e2e="video-desc"], [data-e2e="video-title"]')
+          ?.textContent?.trim() ||
+        document.title.replace(/\s*-\s*抖音.*$/, '').trim() ||
+        '当前抖音视频';
+      pet.setActiveVideoContext(title);
+    };
+
     const scanPlayingVideos = () => {
       const videos = findAllVideos();
+      syncDouyinPlaybackContext(videos);
       for (const video of videos) {
         if (!video.dataset.afpBgmBound) {
           video.dataset.afpBgmBound = '1';
@@ -579,6 +791,41 @@ export default defineContentScript({
       },
       { passive: true },
     );
+
+    // Catch hover-preview <video> playback immediately via capture phase (including Shadow DOM).
+    document.addEventListener(
+      'playing',
+      (ev) => {
+        const rawTarget = (ev.composedPath?.()[0] ?? ev.target) as unknown;
+        if (rawTarget instanceof HTMLVideoElement) {
+          void runDouyinVideoBgmCheck(rawTarget);
+        }
+      },
+      true,
+    );
+
+    // Once the user interacts with the page (unlocking Chrome's Web Audio / unmute gesture),
+    // retry any currently playing muted video right away.
+    document.addEventListener(
+      'pointerdown',
+      () => {
+        window.setTimeout(() => {
+          scanPlayingVideos();
+        }, 120);
+      },
+      { capture: true, once: true },
+    );
+
+    // Request replay of any MSE audio chunks already buffered before document_idle.
+    window.postMessage({ source: 'afp-mse-replay' }, window.location.origin);
+
+    // Lightweight video-switch poller for Douyin's preloaded vertical carousel
+    // (where switching videos calls .play() on an existing <video> with no DOM childList change).
+    window.setInterval(() => {
+      if (!bgmCheckInFlight) {
+        scanPlayingVideos();
+      }
+    }, 1500);
 
     scheduleScan(450);
   },

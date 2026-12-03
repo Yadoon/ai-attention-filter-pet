@@ -37,11 +37,11 @@ async function fetchMediaRangeAsBase64(
     }
     const capped = Math.max(65_536, Math.min(2_097_152, Math.floor(maxBytes)));
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10_000);
+    const timer = setTimeout(() => controller.abort(), 4500);
     try {
       const res = await fetch(url, {
         headers: { Range: `bytes=0-${capped - 1}` },
-        credentials: 'omit',
+        credentials: 'include',
         signal: controller.signal,
       });
       if (!res.ok && res.status !== 206) {

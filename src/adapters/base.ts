@@ -13,6 +13,11 @@ export interface AdapterCallbacks {
     matchedAnchorId?: string,
     matchedAnchorIds?: string[],
   ) => void;
+  onCaptureCardBgm?: (
+    item: NormalizedItem,
+    element: HTMLElement,
+    onProgress: (pct: number) => void,
+  ) => Promise<{ ok: boolean; message: string }>;
 }
 
 /**

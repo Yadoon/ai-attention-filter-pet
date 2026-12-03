@@ -142,36 +142,86 @@ export class BilibiliAdapter implements SiteAdapter {
       element.style.position = 'relative';
     }
 
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = FEED_BTN_CLASS;
-    btn.textContent = '🐾 投喂';
-    btn.title = '让宠物把这类藏进小窝';
-    Object.assign(btn.style, {
+    const bar = document.createElement('div');
+    bar.className = FEED_BTN_CLASS;
+    Object.assign(bar.style, {
       position: 'absolute',
       top: '6px',
       right: '6px',
       zIndex: '5',
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '4px',
+    });
+
+    const pillStyle: Partial<CSSStyleDeclaration> = {
       padding: '2px 8px',
       fontSize: '12px',
       lineHeight: '18px',
       borderRadius: '999px',
       border: '1px solid rgba(255,255,255,0.25)',
-      background: 'rgba(18, 18, 24, 0.72)',
+      background: 'rgba(18, 18, 24, 0.74)',
       color: '#fff',
       cursor: 'pointer',
       backdropFilter: 'blur(6px)',
-      opacity: '0.85',
+      opacity: '0.88',
       transition: 'opacity 120ms ease, transform 120ms ease',
-    });
+    };
 
+    if (callbacks.onCaptureCardBgm) {
+      let bgmBusy = false;
+      const bgmBtn = document.createElement('button');
+      bgmBtn.type = 'button';
+      bgmBtn.textContent = '🎵';
+      bgmBtn.title = `收录《${item.title.slice(0, 18)}》的 BGM 到音轨库`;
+      Object.assign(bgmBtn.style, pillStyle, {
+        borderColor: 'rgba(251, 191, 36, 0.55)',
+        color: '#FDE68A',
+        padding: '2px 6px',
+      });
+      bgmBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (bgmBusy || !callbacks.onCaptureCardBgm) return;
+        bgmBusy = true;
+        bgmBtn.disabled = true;
+        bgmBtn.textContent = '🎵 …';
+        void callbacks
+          .onCaptureCardBgm(item, element, (pct) => {
+            bgmBtn.textContent = `🎵 ${pct}%`;
+          })
+          .then((res) => {
+            bgmBtn.textContent = res.ok ? '✓' : '×';
+            bgmBtn.title = res.message;
+            window.setTimeout(() => {
+              bgmBusy = false;
+              bgmBtn.disabled = false;
+              bgmBtn.textContent = '🎵';
+              bgmBtn.title = `收录《${item.title.slice(0, 18)}》的 BGM 到音轨库`;
+            }, 2200);
+          })
+          .catch(() => {
+            bgmBusy = false;
+            bgmBtn.disabled = false;
+            bgmBtn.textContent = '🎵';
+          });
+      });
+      bar.appendChild(bgmBtn);
+    }
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = '🐾 投喂';
+    btn.title = '让宠物把这类藏进小窝';
+    Object.assign(btn.style, pillStyle);
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
       callbacks.onFeed(item, element);
     });
+    bar.appendChild(btn);
 
-    element.appendChild(btn);
+    element.appendChild(bar);
   }
 
   private getCollapseTarget(element: HTMLElement): HTMLElement {
