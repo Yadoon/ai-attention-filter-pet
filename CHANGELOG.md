@@ -2,6 +2,33 @@
 
 All notable changes to **AT Pet** will be documented in this file.
 
+## [v0.3.0] - 2026-12-03
+
+**AT Pet** 正式迈入 **B 站 / 小红书 / 抖音三端覆盖** 时代：新增小红书与抖音网页版适配、**MSE 解码层无感听歌旁路 + 12 柱实时音谱图**、**Pet Life 伴生状态机与小窝藏品箱**、**自定义宠物主题包工坊**，以及 NeurIPS 2025 小红书软广公开评测基准。
+
+### Added
+- **小红书 & 抖音网页版全链路适配**
+  - 新增小红书探索页（瀑布流零塌陷遮罩）与 `/red_video` 适配（`src/adapters/xiaohongshu.ts`、`src/entrypoints/xiaohongshu.content.ts`）。
+  - 新增抖音网页版精选列表（`/jingxuan`）与视频播放页适配（`src/adapters/douyin.ts`、`src/entrypoints/douyin.content.ts`），支持跨平台 `-0.04` 柔和衰减共享记忆与「各平台独立记忆」开关。
+- **MSE 解码层音频旁路 & 实时「偷听中」音谱体验**
+  - 新增 `MAIN` 环境 `SourceBuffer.prototype.appendBuffer` 音频旁路（`src/entrypoints/mse-audio-proxy.content.ts`），覆盖抖音与小红书：支持全程静音无感采音、首屏回放缓存、零额外网络请求、免疫 CORS/403，并配合后台 `FETCH_MEDIA_RANGE` 作为直链兜底。
+  - 三端列表卡片右上角新增 **`🎵 BGM`** 精准收录按钮，悬停即可直接收录当前卡片配乐；单视频播放页悬停宠物展示 **`🎧 正在听：《标题》`** + **`🎵 收进小窝`** / **`🔖 记一笔`**。
+  - 新增宠物 **`● 偷听中`** 呼吸状态胶囊（含 8.5s 防卡死看门狗）与悬停 **12 柱真实 FFT 实时音谱图**。
+- **宠物生命感、轻养成与自定义主题包工坊**
+  - 新增 **Pet Life 状态机**：悬停歪头、摸头/右键爱心、拖拽惯性倾斜与 `localStorage` 位置记忆、60 秒闲置打盹 `Zzz`、定时巡视，并支持抽屉自动避边防越界。
+  - 新增 **小窝藏品箱**（持久化记录、点击标题直达原页、一键「放回首页」并清理白库冲突）。
+  - 新增 **绒团鸮 Lv.1→6 轻养成进度与 6 枚进化徽章**，以及 **自定义宠物工坊 v0**（支持导入本地 PNG/WebP 自动缩放 `256×256`、4 套手账色板、3 种动效风格，以及 `.json` 主题包导入导出）。
+  - 1:1 精修还原原稿 **3/4 歪头微笑水彩绒团鸮** 透明立绘（`public/pets/owl-warm.png`），优化角标外移避让与柔和接地阴影。
+- **小红书软广客观评测基准（NeurIPS 2025 CHASM）与规则解耦**
+  - 新增可复现评测命令 `pnpm bench:xhs-softad`、`pnpm bench:memory`、`pnpm bench:all`（内置 pure-Node `CHASM` 数据集自动拉取），并归档评测日志 [docs/research/xhs-softad-benchmark-log.md](docs/research/xhs-softad-benchmark-log.md)。
+  - 将外显信号规则抽离为独立配置 [src/engine/signal-rules.default.json](src/engine/signal-rules.default.json)，支持运行时热切换。
+
+### Fixed
+- 修复第三方扩展注入的 `<img alt="download">` 污染抖音与小红书卡片标题的问题。
+- 修复抖音卡片将纯时长/指标拼接文本（如 `45:406005`）误识别为视频标题的问题。
+- 修复被「留在首页」放行的卡片无法再次手动藏进小窝的对称清理问题。
+- 修复宠物拖至屏幕左侧或顶部时抽屉弹出越界的问题。
+
 ## [v0.2.0] - 2026-12-02
 
 **AT Pet** 品牌与体验全面升级版本：引入 **v5 分区护栏语义引擎**、**记忆体检面板**、**可插拔 `PetThemePack` 手账换肤体系**，并首批实装 **17 套原创透明底桌宠精灵**。
