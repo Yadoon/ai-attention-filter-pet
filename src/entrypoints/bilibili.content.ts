@@ -451,7 +451,12 @@ export default defineContentScript({
           callbacks,
           removeBlockedCards,
         );
-        pet.triggerEat(1);
+        pet.triggerEat(
+          1,
+          undefined,
+          element,
+          `${item.title} ${item.zone ?? ''} ${(item.tags ?? []).join(' ')}`,
+        );
 
         try {
           const [res, syncedNative] = await Promise.all([

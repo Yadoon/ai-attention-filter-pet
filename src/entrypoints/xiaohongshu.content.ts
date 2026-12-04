@@ -440,7 +440,12 @@ export default defineContentScript({
           { item_id: item.item_id, blocked: true, layer: 'L1', score: 1, reason: '手动藏进小窝' },
           callbacks,
         );
-        pet.triggerEat(1);
+        pet.triggerEat(
+          1,
+          undefined,
+          element,
+          `${item.title} ${item.zone ?? ''} ${(item.tags ?? []).join(' ')}`,
+        );
 
         void sendMessage<FeedItemResponse>({ type: 'FEED_ITEM', item }).then((res) => {
           refreshPetStatus();

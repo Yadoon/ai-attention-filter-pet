@@ -1209,6 +1209,24 @@ const STYLES = `
 
   .pet-btn.layout-mascot .pet-sprite {
     filter: drop-shadow(0 5px 9px rgba(42, 28, 18, 0.24));
+    transition: transform 120ms ease;
+  }
+
+  .pet-btn.inhale-left .pet-visual {
+    transform: scaleX(-1);
+  }
+
+  .pet-btn.skin-puff-morph.eating .pet-sprite {
+    animation: puffInhaleShake 460ms ease-in-out !important;
+  }
+
+  @keyframes puffInhaleShake {
+    0% { transform: scale(1, 1); }
+    20% { transform: scale(1.09, 0.92) translateX(-3px); }
+    45% { transform: scale(1.12, 0.90) translateX(-4px); }
+    72% { transform: scale(1.06, 0.94) translateX(-2px); }
+    88% { transform: scale(0.92, 1.12) translateY(-4px); }
+    100% { transform: scale(1, 1); }
   }
 
   .counter-pill {
@@ -1337,6 +1355,7 @@ export class FloatingPetController {
   private activeVideoTitle: string | null = null;
   private listeningTitle: string | null = null;
   private listeningWatchdog: number | null = null;
+  private manualMorphContext: string[] = [];
   private ruleInputEl: HTMLInputElement | null = null;
   private syncDislikeInput: HTMLInputElement | null = null;
   private hideAdsInput: HTMLInputElement | null = null;
@@ -2946,14 +2965,42 @@ export class FloatingPetController {
     }
   }
 
-  triggerEat(count = 1, label?: string): void {
+  triggerEat(
+    count = 1,
+    label?: string,
+    sourceElement?: HTMLElement,
+    manualFedContext?: string,
+  ): void {
     if (!this.petBtnEl || !this.shadow) return;
     this.lastInteractAt = Date.now();
     this.todayEaten += count;
     if (this.counterEl) this.counterEl.textContent = String(this.todayEaten);
     if (this.statEatenEl) this.statEatenEl.textContent = String(this.todayEaten);
 
+    // Only update persistent copy-ability morph when the user MANUALLY feeds a card
+    // that matches a recognizable zone/topic (never flicker on automatic background filtering).
+    if (manualFedContext && this.activeSkin.resolveMorph) {
+      const candidate = this.activeSkin.resolveMorph({
+        mood: 'idle',
+        recentTitles: [manualFedContext],
+        topKeywords: [],
+      });
+      if (candidate.formId !== 'base') {
+        this.manualMorphContext = [manualFedContext];
+        if (this.drawerTitleEl) {
+          this.drawerTitleEl.textContent = `AT Pet · ${candidate.formName}`;
+        }
+      }
+    }
+
+    if (sourceElement && this.activeSkin.id === 'puff-morph') {
+      this.spawnInhaleSuction(sourceElement);
+    }
+
     this.playMood('eating');
+
+    // 百变粉团 has full visual card-suction + morph animation, so skip redundant text bubble unless an explicit label is passed.
+    if (this.activeSkin.id === 'puff-morph' && !label) return;
 
     const wrap = this.shadow.querySelector('.wrap');
     if (wrap) {
@@ -2965,7 +3012,103 @@ export class FloatingPetController {
     }
   }
 
+  /**
+   * Iconic Kirby-style suction flight: launches a lightweight ghost of the fed card
+   * that stretches and accelerates directly into 百变粉团's open mouth!
+   */
+  private spawnInhaleSuction(sourceElement: HTMLElement): void {
+    if (!this.petBtnEl) return;
+    const srcRect = sourceElement.getBoundingClientRect();
+    const petRect = this.petBtnEl.getBoundingClientRect();
+    if (srcRect.width < 20 || srcRect.height < 20 || petRect.width < 20) return;
+
+    const srcCx = srcRect.left + srcRect.width / 2;
+    const srcCy = srcRect.top + srcRect.height / 2;
+    const petCx = petRect.left + petRect.width / 2;
+    const petCy = petRect.top + petRect.height / 2;
+    const faceLeft = srcCx < petCx;
+
+    this.petBtnEl.classList.toggle('inhale-left', faceLeft);
+    const mouthX = faceLeft ? petRect.left + petRect.width * 0.28 : petRect.left + petRect.width * 0.72;
+    const mouthY = petCy + petRect.height * 0.04;
+
+    const dx = mouthX - srcCx;
+    const dy = mouthY - srcCy;
+    const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+
+    const ghost = document.createElement('div');
+    const coverImg = Array.from(sourceElement.querySelectorAll<HTMLImageElement>('img')).find(
+      (img) => {
+        const r = img.getBoundingClientRect();
+        return r.width >= 90 && r.height >= 55 && Boolean(img.currentSrc || img.src);
+      },
+    );
+    Object.assign(ghost.style, {
+      position: 'fixed',
+      left: `${Math.round(srcRect.left)}px`,
+      top: `${Math.round(srcRect.top)}px`,
+      width: `${Math.min(260, Math.round(srcRect.width))}px`,
+      height: `${Math.min(180, Math.round(srcRect.height))}px`,
+      borderRadius: '12px',
+      overflow: 'hidden',
+      pointerEvents: 'none',
+      zIndex: '2147483647',
+      boxShadow: '0 10px 26px rgba(63, 42, 46, 0.26)',
+      border: '2px solid rgba(201, 91, 110, 0.55)',
+      background: '#FDF5F6',
+      transformOrigin: 'center center',
+      willChange: 'transform, opacity',
+    });
+
+    if (coverImg) {
+      const cloneImg = document.createElement('img');
+      cloneImg.src = coverImg.currentSrc || coverImg.src;
+      Object.assign(cloneImg.style, {
+        width: '100%',
+        height: '100%',
+        objectFit: 'cover',
+        display: 'block',
+      });
+      ghost.appendChild(cloneImg);
+    }
+
+    document.body.appendChild(ghost);
+    const anim = ghost.animate(
+      [
+        {
+          transform: 'translate(0px, 0px) scale(1, 1) rotate(0deg)',
+          opacity: 0.92,
+        },
+        {
+          transform: `translate(${(dx * 0.52).toFixed(1)}px, ${(dy * 0.52).toFixed(1)}px) rotate(${(angleDeg * 0.22).toFixed(1)}deg) scale(0.62, 0.32)`,
+          opacity: 0.85,
+          offset: 0.55,
+        },
+        {
+          transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) rotate(${(angleDeg * 0.35).toFixed(1)}deg) scale(0.06, 0.06)`,
+          opacity: 0,
+        },
+      ],
+      {
+        duration: 430,
+        easing: 'cubic-bezier(0.55, 0.05, 0.85, 0.35)',
+        fill: 'forwards',
+      },
+    );
+    anim.onfinish = () => {
+      ghost.remove();
+    };
+    window.setTimeout(() => {
+      if (ghost.isConnected) ghost.remove();
+      this.petBtnEl?.classList.remove('inhale-left');
+    }, 680);
+  }
+
   triggerSpit(): void {
+    this.manualMorphContext = [];
+    if (this.activeSkin.id === 'puff-morph' && this.drawerTitleEl) {
+      this.drawerTitleEl.textContent = `AT Pet · ${this.activeSkin.name}`;
+    }
     this.playMood('spitting');
   }
 
@@ -3066,7 +3209,14 @@ export class FloatingPetController {
     if (!this.petBtnEl) return;
     const oldVisual = this.petBtnEl.querySelector('.pet-visual');
     if (oldVisual) {
-      oldVisual.outerHTML = this.activeSkin.renderVisual(mood);
+      const dynamicCtx = this.activeSkin.resolveMorph
+        ? {
+            mood,
+            recentTitles: this.manualMorphContext,
+            topKeywords: [],
+          }
+        : undefined;
+      oldVisual.outerHTML = this.activeSkin.renderVisual(mood, undefined, dynamicCtx);
     }
   }
 

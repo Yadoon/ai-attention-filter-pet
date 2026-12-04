@@ -19,6 +19,7 @@ export interface PetPoseSet {
 
 export type BuiltinPetSkinId =
   | 'owl-warm'
+  | 'puff-morph'
   | 'owl-stardust'
   | 'owl-dream'
   | 'owl-moss'
@@ -100,6 +101,18 @@ export interface PetThemeCopy {
   receiptTitle: string;
 }
 
+export interface PetDynamicContext {
+  mood: PetMood;
+  recentTitles: string[];
+  topKeywords: string[];
+}
+
+export interface PetMorphResolution {
+  formId: string;
+  formName: string;
+  path: string;
+}
+
 export interface PetSkin {
   id: PetSkinId;
   name: string;
@@ -114,9 +127,11 @@ export interface PetSkin {
   copy: PetThemeCopy;
   /** Optional multi-pose signature sprite sheet slots (idle / curious / happy / turn / sleeping). */
   poses?: PetPoseSet;
+  /** Optional copy-ability morph resolver driven by live mood & recently eaten topics. */
+  resolveMorph?: (ctx: PetDynamicContext) => PetMorphResolution;
   uiTokens: PetUiTokens;
   theme: PetSkinTheme;
-  renderVisual: (mood: PetMood, className?: string) => string;
+  renderVisual: (mood: PetMood, className?: string, dynamicCtx?: PetDynamicContext) => string;
 }
 
 export function preloadSkinPoses(skin: PetSkin): void {
@@ -311,6 +326,47 @@ function makeMascotTheme(counterBg: string, bubbleBg: string, bubbleColor: strin
   };
 }
 
+const PUFF_AD_RE =
+  /软广|带货|好物|种草|优惠|平替|测评|广告|推广|拼多多|淘宝|下单|链接|购物|开箱|折扣|性价比|礼盒|团购|必买/;
+const PUFF_MELON_RE =
+  /震惊|热搜|八卦|明星|塌房|内幕|揭秘|千万别|没想到|竟然|离谱|吃瓜|分手|出轨|吵架|吐槽|曝光|反转|疯了|破防/;
+const PUFF_GAME_RE =
+  /游戏|王者|原神|黑神话|steam|电竞|实况|主播|通关|抽卡|手游|网游|开黑|段位|直播|二次元|番剧|cos|崩铁|英雄联盟|lol|csgo|瓦罗兰特/i;
+const PUFF_SLEEP_RE = /熬夜|失眠|焦虑|内耗|emo|深夜|情感|治愈|抑郁|崩溃|睡不着|晚安/i;
+const PUFF_DJ_RE = /bgm|配乐|神曲|dj|洗脑|土嗨|音乐|电音|鼓点/i;
+
+function resolvePuffMorph(ctx: PetDynamicContext): PetMorphResolution {
+  if (ctx.mood === 'eating') {
+    return { formId: 'inhale', formName: '吸入中', path: '/pets/puff-morph-inhale.png' };
+  }
+  if (ctx.mood === 'sleeping') {
+    return { formId: 'sleep', formName: '晚安粉团', path: '/pets/puff-morph-sleep.png' };
+  }
+  if (ctx.mood === 'listening' || ctx.mood === 'disgusted') {
+    return { formId: 'dj', formName: '音浪粉团', path: '/pets/puff-morph-dj.png' };
+  }
+  if (ctx.mood === 'spitting') {
+    return { formId: 'base', formName: '原味粉团', path: '/pets/puff-morph-base.png' };
+  }
+  const probe = `${ctx.recentTitles.slice(0, 2).join(' ')} ${ctx.topKeywords.slice(0, 5).join(' ')}`;
+  if (PUFF_AD_RE.test(probe)) {
+    return { formId: 'ad', formName: '纸袋粉团', path: '/pets/puff-morph-ad.png' };
+  }
+  if (PUFF_GAME_RE.test(probe)) {
+    return { formId: 'game', formName: '电玩粉团', path: '/pets/puff-morph-game.png' };
+  }
+  if (PUFF_MELON_RE.test(probe)) {
+    return { formId: 'melon', formName: '吃瓜粉团', path: '/pets/puff-morph-melon.png' };
+  }
+  if (PUFF_SLEEP_RE.test(probe)) {
+    return { formId: 'sleep', formName: '晚安粉团', path: '/pets/puff-morph-sleep.png' };
+  }
+  if (PUFF_DJ_RE.test(probe)) {
+    return { formId: 'dj', formName: '音浪粉团', path: '/pets/puff-morph-dj.png' };
+  }
+  return { formId: 'base', formName: '原味粉团', path: '/pets/puff-morph-base.png' };
+}
+
 export const PET_SKINS: PetSkin[] = [
   // ─── 1. Owl Evolution Line (1 → 6) ───────────────────────────────────────────
   {
@@ -350,6 +406,55 @@ export const PET_SKINS: PetSkin[] = [
     },
     theme: makeMascotTheme('#B07243', '#FAF5EB', '#3A2B20'),
     renderVisual: (mood, cls) => renderSpriteVisual('/pets/owl-warm.png', '绒团鸮', mood, cls),
+  },
+  {
+    id: 'puff-morph',
+    name: '百变粉团',
+    school: 'ecological-synesthesia',
+    layout: 'mascot',
+    motionStyle: 'bouncy',
+    badgeIcon: '🌸',
+    eatPrefix: '吸入变身',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 10.5v1.5M15 10.5v1.5"/><path d="M9.5 15c1.2 1.2 3.8 1.2 5 0"/></svg>',
+    copy: {
+      eatPrefix: '吸入变身',
+      maskHeadline: '百变粉团一口吸进了小窝',
+      adHeadline: '百变粉团戴上纸袋吸走了推广',
+      receiptTitle: '百变粉团 · 变身藏品条',
+    },
+    poses: {
+      idle: '/pets/puff-morph-base.png',
+      curious: '/pets/puff-morph-inhale.png',
+      happy: '/pets/puff-morph-game.png',
+      turn: '/pets/puff-morph-dj.png',
+      sleeping: '/pets/puff-morph-sleep.png',
+    },
+    resolveMorph: resolvePuffMorph,
+    uiTokens: {
+      mode: 'light',
+      bg: '#FDF5F6',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#F9E8EC',
+      border: '#ECD2D8',
+      text: '#3F2A2E',
+      muted: '#94737B',
+      accent: '#C95B6E',
+      accentSoft: 'rgba(201, 91, 110, 0.13)',
+      positive: '#3D8B6E',
+      positiveSoft: 'rgba(61, 139, 110, 0.12)',
+      danger: '#C94A5A',
+      dangerSoft: 'rgba(201, 74, 90, 0.12)',
+      maskBg: 'rgba(253, 245, 246, 0.94)',
+      shadow: '0 16px 38px rgba(63, 42, 46, 0.14)',
+    },
+    theme: makeMascotTheme('#C95B6E', '#FDF5F6', '#3F2A2E'),
+    renderVisual: (mood, cls, dynamicCtx) => {
+      const morph = resolvePuffMorph(
+        dynamicCtx ?? { mood, recentTitles: [], topKeywords: [] },
+      );
+      return renderSpriteVisual(morph.path, morph.formName, mood, cls);
+    },
   },
   {
     id: 'owl-stardust',
