@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">AT Pet · 安卓观察</string>
+    <string name="service_name">AT Pet · B 站当前屏观察</string>
+    <string name="service_description">经开关授权后，仅在哔哩哔哩推荐页读取可见界面文字以验证过滤规则。不联网、不截图、不发送反馈。</string>
+</resources>
