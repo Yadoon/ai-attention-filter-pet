@@ -26,6 +26,21 @@ function uint8ToBase64(bytes: Uint8Array): string {
   return btoa(parts.join(''));
 }
 
+const MEDIA_HOST_SUFFIXES = [
+  'bilibili.com',
+  'hdslb.com',
+  'bilivideo.com',
+  'bilivideo.cn',
+  'xiaohongshu.com',
+  'xhscdn.com',
+  'douyin.com',
+  'douyinvod.com',
+  'zjcdn.com',
+  'snssdk.com',
+  'byteimg.com',
+  'ibytedtos.com',
+];
+
 async function fetchMediaRangeAsBase64(
   url: string,
   maxBytes = 983_040,
@@ -34,6 +49,12 @@ async function fetchMediaRangeAsBase64(
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
       return { ok: false, error: 'unsupported-protocol' };
+    }
+    // Only relay requests to the media CDNs declared in host_permissions; never act as an
+    // open credentialed fetch proxy for arbitrary URLs.
+    const host = parsed.hostname.toLowerCase();
+    if (!MEDIA_HOST_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`))) {
+      return { ok: false, error: 'host-not-allowed' };
     }
     const capped = Math.max(65_536, Math.min(2_097_152, Math.floor(maxBytes)));
     const controller = new AbortController();

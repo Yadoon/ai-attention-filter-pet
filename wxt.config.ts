@@ -1,5 +1,16 @@
 import { defineConfig } from 'wxt';
 import tailwindcss from '@tailwindcss/vite';
+import { execSync } from 'node:child_process';
+
+function gitShortHash(): string {
+  try {
+    return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .trim();
+  } catch {
+    return 'nogit';
+  }
+}
 
 export default defineConfig({
   srcDir: 'src',
@@ -7,11 +18,13 @@ export default defineConfig({
   vite: () => ({
     plugins: [tailwindcss()],
   }),
-  manifest: {
+  manifest: ({ command }) => ({
     // Fixed RSA public key so unpacked installs across multiple devices share the exact
     // same Chrome Extension ID (gpbbbfhdglcbbkeanhfbiickicmmeonl) and can use chrome.storage.sync.
     key: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4tMrjs/nHgJeaHNco5TganPvNCzqF3m49S9z4vKLxO1iQdcaJe27hJh8A73Ju94MtMSUXP5DkIZtKblseKLpeFa0BIkscr8hQa6eENWZRIJe1QvLKBjcyo4/21pGlRXPhbeAybhnulXhC+MdFu1ots/NL0SquNum5PFePTaOXOMPKLNPFOFSckTzqdkRB7ZGRtR2mKh4RN5spbI/IkZWddQ3NGfV+5UzY6M7LfOWqTXgxCpZsfnXHJrCOxg0P6bB7Edr6PAdAW7leIzTmB0l/P0atgl5C8+lu43dxEuILmJt911iOOfCHvVEiWVfNqXgmyQ/J0KUdeZ7PSS+jAqyPwIDAQAB',
-    name: 'AT Pet',
+    name: command === 'serve' ? 'AT Pet (dev)' : 'AT Pet',
+    // Shown on chrome://extensions so a stale/foreign build is obvious at a glance.
+    version_name: `${process.env.npm_package_version ?? '0'}+${gitShortHash()}`,
     description: '本地 AI 注意力过滤与伴生数字宠物（B 站 / 小红书 / 抖音网页版）',
     permissions: ['storage', 'offscreen'],
     host_permissions: [
@@ -44,5 +57,5 @@ export default defineConfig({
         matches: ['*://*.bilibili.com/*', '*://*.xiaohongshu.com/*', '*://*.douyin.com/*'],
       },
     ],
-  },
+  }),
 });
