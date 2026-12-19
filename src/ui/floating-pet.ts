@@ -1373,7 +1373,25 @@ export class FloatingPetController {
   private importInputEl: HTMLInputElement | null = null;
 
   private activeSkin: PetSkin = getPetSkin(DEFAULT_PET_SKIN_ID);
-  private currentMood: PetMood = 'idle';
+  private moodValue: PetMood = 'idle';
+  /**
+   * Mood changes (eating, listening, disgusted, happy, curious, waking up...) restart the
+   * sleep countdown, so the owl only dozes off after 60s in the *same* resting state. The
+   * autonomous idle<->turn patrol and falling asleep itself must not reset it.
+   */
+  private get currentMood(): PetMood {
+    return this.moodValue;
+  }
+  private set currentMood(next: PetMood) {
+    const prev = this.moodValue;
+    if (prev !== next) {
+      const patrol = (prev === 'idle' && next === 'turn') || (prev === 'turn' && next === 'idle');
+      if (next !== 'sleeping' && !patrol) {
+        this.lastInteractAt = Date.now();
+      }
+    }
+    this.moodValue = next;
+  }
   private isOpen = false;
   private todayEaten = 0;
   private animTimer: number | null = null;
@@ -3125,7 +3143,7 @@ export class FloatingPetController {
       }
       this.listeningTitle = title?.trim() || null;
       this.currentMood = 'listening';
-      this.petBtnEl.classList.remove('eating', 'spitting', 'disgusted');
+      this.petBtnEl.classList.remove('eating', 'spitting', 'disgusted', 'sleeping', 'curious', 'turn');
       this.petBtnEl.classList.add('listening');
       this.petQuickDockEl?.classList.add('is-listening');
       this.replaceSvg('listening');
