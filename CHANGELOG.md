@@ -2,6 +2,19 @@
 
 All notable changes to **AT Pet** will be documented in this file.
 
+## [v0.3.2] - 2026-12-20
+
+### Added
+- **B 站首页隐藏大轮播图**：隐藏首页左上角 `.recommended-swipe` 轮播框，并清零网格子元素按序号附带的 `margin-top`，使各行卡片对齐。
+- **Chrome Web Store 上架准备**：
+  - 新增中英文隐私政策 [docs/PRIVACY.md](docs/PRIVACY.md) 与上架材料清单 [docs/STORE_LISTING.md](docs/STORE_LISTING.md)。
+  - 新增绒团鹄简笔扩展图标（`public/icon/16..128.png`）与 3 张 1280×800 商店截图（`docs/store/screenshots/`）。
+  - `wxt.config.ts` 增加 `version_name`（含 git 短哈希）与 `dev` 模式下 `(dev)` 名称后缀。
+
+### Fixed
+- **宠物睡觉计时**：状态机每次切换（吃、吐、听音乐、嫌弃、开心、好奇、睡醒）都会重置 60 秒打盹倒计时；自主 `idle ↔ turn` 巡视与进入睡觉本身不重置。开始「偷听中」时同步清除 `sleeping` 等状态类。
+- **媒体中转安全限制**：`background.ts` 的 `fetchMediaRangeAsBase64` 仅允许请求已声明的平台与 CDN 域名。
+
 ## [v0.3.1] - 2026-12-04
 
 新增原创旗舰互动皮肤 **🌸 百变粉团（Puff-Morph）**——7 套同画风水彩立绘、跨屏卡片「灵魂吸入」物理飞行动画，以及主动投喂命中标志分区的克制动态变身。
