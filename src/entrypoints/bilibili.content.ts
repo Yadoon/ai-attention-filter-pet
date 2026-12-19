@@ -142,6 +142,46 @@ export default defineContentScript({
     };
     syncProxyFlags();
 
+    // Homepage only: hide the big hero carousel so the grid reflows into plain video cards.
+    const isHomepage =
+      location.hostname === 'www.bilibili.com' && /^\/(index\.html)?$/.test(location.pathname);
+    if (isHomepage) {
+      // Inline styles via CSSOM (not an injected <style>) so page CSP / CSS ordering cannot block it.
+      // The carousel is hidden at `.recommended-swipe` (its grid cell); `.vui_carousel` is the
+      // stable fallback if the wrapper class is renamed.
+      const hideCarousel = () => {
+        const targets = new Set<HTMLElement>();
+        document.querySelectorAll<HTMLElement>('.recommended-swipe').forEach((el) => targets.add(el));
+        if (targets.size === 0) {
+          document.querySelectorAll<HTMLElement>('.vui_carousel').forEach((c) => {
+            targets.add(c.closest<HTMLElement>('[class*="recommended-swipe"]') ?? c);
+          });
+        }
+        targets.forEach((el) => {
+          if (el.style.getPropertyValue('display') !== 'none') {
+            el.style.setProperty('display', 'none', 'important');
+            console.info('[AFP] hid homepage carousel:', el.className);
+          }
+          // Bilibili's CSS adds `margin-top` to direct children by position
+          // (`.container.is-version8 > *:nth-of-type(n+13)`, floor-single-card…), assuming the
+          // carousel occupies the first 2x2 cells. Without it those margins land mid-row and
+          // misalign cards, so let the grid gap alone control spacing.
+          const grid = el.closest<HTMLElement>('.container.is-version8') ?? el.parentElement;
+          if (grid) {
+            for (const child of Array.from(grid.children) as HTMLElement[]) {
+              if (child !== el && child.style.getPropertyValue('margin-top') !== '0px') {
+                child.style.setProperty('margin-top', '0px', 'important');
+              }
+            }
+          }
+        });
+      };
+      hideCarousel();
+      new MutationObserver(hideCarousel).observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+      });
+    }
     const scheduleRescanVisible = (delayMs = 150) => {
       if (!hydrationReady) return;
       if (rescanTimer !== null) {
