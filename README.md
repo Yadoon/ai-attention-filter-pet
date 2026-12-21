@@ -144,3 +144,7 @@ pnpm build       # 构建生产版 Chrome MV3 扩展
 - [离线记忆 Benchmark 实验记录](docs/research/memory-benchmark-log.md)
 - [个人 Agent 记忆前沿论文调研（2025–2026）](docs/research/personal-agent-memory-survey-2026.md)
 - [技术架构设计文档](docs/design.md)
+
+## 许可证
+
+本项目自有源代码采用 [MIT 许可证](LICENSE)。该许可不涵盖项目的美术素材（含桌宠图像、图标和截图）、名称、标志或其他品牌元素。第三方代码、依赖和素材不在本项目的 MIT 授权范围内，仍适用其各自的许可或权利声明。
