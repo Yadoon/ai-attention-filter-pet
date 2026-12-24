@@ -31,6 +31,13 @@ export type ExtensionMessage =
   | { type: 'ADD_RULE'; kind: 'keyword' | 'author_block'; value: string }
   | { type: 'REMOVE_RULE'; id: number }
   | { type: 'REMOVE_VECTOR'; id: string }
+  | {
+      type: 'LIST_NEGATIVE_VECTORS';
+      query?: string;
+      sort?: 'recent' | 'hits';
+      offset?: number;
+      limit?: number;
+    }
   | { type: 'PURGE_RETIRED_VECTORS' }
   | { type: 'RESTORE_VECTOR_WEIGHT'; id: string }
   | { type: 'EXPORT_DATA' }
@@ -89,6 +96,22 @@ export interface RuleSummary {
 export interface AnchorSummary {
   id: string;
   title: string;
+}
+
+export interface NegativeVectorSummary {
+  id: string;
+  text: string;
+  hitCount: number;
+  spitCount: number;
+  weight: number;
+  createdAt: number;
+  platform: 'bilibili' | 'xiaohongshu' | 'douyin';
+}
+
+export interface ListNegativeVectorsResponse {
+  items: NegativeVectorSummary[];
+  total: number;
+  hasMore: boolean;
 }
 
 export interface EvictedAnchorSummary {

@@ -1321,6 +1321,38 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       return { ok: true };
     }
 
+    case 'LIST_NEGATIVE_VECTORS': {
+      const q = (msg.query ?? '').trim().toLowerCase();
+      const sort = msg.sort === 'hits' ? 'hits' : 'recent';
+      const offset = Math.max(0, Math.floor(msg.offset ?? 0));
+      const limit = Math.max(1, Math.min(100, Math.floor(msg.limit ?? 20)));
+      const allNeg = await db.vectors.where('polarity').equals('negative').toArray();
+      const filtered = q
+        ? allNeg.filter((v) => v.text.toLowerCase().includes(q))
+        : allNeg;
+      filtered.sort((a, b) => {
+        if (sort === 'hits') {
+          const diff = (b.hitCount ?? 0) - (a.hitCount ?? 0);
+          if (diff !== 0) return diff;
+        }
+        return (b.createdAt ?? 0) - (a.createdAt ?? 0);
+      });
+      const slice = filtered.slice(offset, offset + limit).map((v) => ({
+        id: v.id,
+        text: v.text,
+        hitCount: v.hitCount ?? 0,
+        spitCount: v.spitCount ?? 0,
+        weight: v.weight ?? 1,
+        createdAt: v.createdAt ?? 0,
+        platform: v.platform,
+      }));
+      return {
+        items: slice,
+        total: filtered.length,
+        hasMore: offset + slice.length < filtered.length,
+      };
+    }
+
     case 'PURGE_RETIRED_VECTORS': {
       const now = Date.now();
       const negatives = await db.vectors.where('polarity').equals('negative').toArray();

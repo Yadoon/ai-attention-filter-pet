@@ -362,6 +362,7 @@ export default defineBackground(() => {
       'ADD_RULE',
       'REMOVE_RULE',
       'REMOVE_VECTOR',
+      'LIST_NEGATIVE_VECTORS',
       'PURGE_RETIRED_VECTORS',
       'RESTORE_VECTOR_WEIGHT',
       'EXPORT_DATA',

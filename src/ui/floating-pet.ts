@@ -2,6 +2,8 @@ import { DEFAULT_FILTER_CONFIG, type FilterConfig, type Platform } from '@/types
 import type {
   ExportDataResponse,
   ImportDataResponse,
+  ListNegativeVectorsResponse,
+  NegativeVectorSummary,
   PetDataBackup,
   PetStatus,
   RecentEatenEntry,
@@ -35,6 +37,12 @@ export interface FloatingPetOptions {
   onAddRule: (kind: 'keyword' | 'author_block', value: string) => Promise<void>;
   onRemoveRule: (id: number) => Promise<void>;
   onRemoveVector: (id: string) => Promise<void>;
+  onListNegativeVectors?: (params: {
+    query?: string;
+    sort?: 'recent' | 'hits';
+    offset?: number;
+    limit?: number;
+  }) => Promise<ListNegativeVectorsResponse>;
   onPurgeRetiredVectors: () => Promise<void>;
   onRestoreVector: (id: string) => Promise<void>;
   onRestoreStashedItem: (entry: RecentEatenEntry) => Promise<void>;
@@ -1149,6 +1157,156 @@ const STYLES = `
     animation: wavePulse 900ms ease-in-out 220ms infinite;
   }
 
+  .neg-bank-box {
+    background: var(--at-surface, #FFFDF8);
+    border: 1px solid var(--at-border, #E5D9C3);
+    border-radius: 10px;
+    padding: 7px 10px;
+  }
+
+  .neg-bank-head {
+    width: 100%;
+    border: none;
+    background: transparent;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--at-text, #3A2F26);
+    cursor: pointer;
+  }
+
+  .neg-bank-head-sub {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--at-muted, #857462);
+  }
+
+  .neg-bank-body {
+    margin-top: 8px;
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .neg-bank-body.open {
+    display: flex;
+  }
+
+  .neg-bank-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .neg-bank-search {
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 7px;
+    border: 1px solid var(--at-border, #E5D9C3);
+    background: var(--at-bg, #FAF5EB);
+    color: var(--at-text, #3A2F26);
+    font-size: 11px;
+    outline: none;
+  }
+
+  .neg-bank-search:focus {
+    border-color: var(--at-accent, #C27B3A);
+  }
+
+  .neg-bank-sort {
+    display: inline-flex;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .neg-bank-sort-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--at-muted, #857462);
+    font-size: 10px;
+    padding: 3px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .neg-bank-sort-btn.active {
+    border-color: var(--at-border, #E5D9C3);
+    background: var(--at-accent-soft, rgba(194, 123, 58, 0.14));
+    color: var(--at-accent, #C27B3A);
+    font-weight: 600;
+  }
+
+  .neg-bank-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 200px;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+
+  .neg-bank-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--at-border, #E5D9C3);
+    background: var(--at-bg, #FAF5EB);
+    font-size: 11px;
+    color: var(--at-text, #3A2F26);
+  }
+
+  .neg-bank-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .neg-bank-meta {
+    flex-shrink: 0;
+    font-size: 10px;
+    color: var(--at-muted, #857462);
+  }
+
+  .neg-bank-del {
+    flex-shrink: 0;
+    border: none;
+    background: transparent;
+    color: var(--at-muted, #857462);
+    font-size: 13px;
+    line-height: 1;
+    padding: 0 3px;
+    cursor: pointer;
+  }
+
+  .neg-bank-del:hover {
+    color: var(--at-danger, #C85A54);
+  }
+
+  .neg-bank-more {
+    border: 1px dashed var(--at-border, #E5D9C3);
+    background: transparent;
+    color: var(--at-muted, #857462);
+    font-size: 11px;
+    padding: 4px 8px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+
+  .neg-bank-more:hover {
+    border-color: var(--at-accent, #C27B3A);
+    color: var(--at-accent, #C27B3A);
+  }
+
   .mood-svg-listen .note-float {
     animation: noteBob 900ms ease-in-out infinite;
   }
@@ -1379,6 +1537,19 @@ export class FloatingPetController {
   private isolatePlatformInput: HTMLInputElement | null = null;
   private backupMsgEl: HTMLDivElement | null = null;
   private importInputEl: HTMLInputElement | null = null;
+  private negBankCountEl: HTMLSpanElement | null = null;
+  private negBankToggleSubEl: HTMLSpanElement | null = null;
+  private negBankBodyEl: HTMLDivElement | null = null;
+  private negBankListEl: HTMLDivElement | null = null;
+  private negBankSearchEl: HTMLInputElement | null = null;
+  private negBankMoreBtn: HTMLButtonElement | null = null;
+  private negBankOpen = false;
+  private negBankQuery = '';
+  private negBankSort: 'recent' | 'hits' = 'recent';
+  private negBankItems: NegativeVectorSummary[] = [];
+  private negBankTotal = 0;
+  private negBankHasMore = false;
+  private negBankSearchTimer: number | null = null;
 
   private activeSkin: PetSkin = getPetSkin(DEFAULT_PET_SKIN_ID);
   private moodValue: PetMood = 'idle';
@@ -1454,7 +1625,7 @@ export class FloatingPetController {
               <div class="stat-num sky" data-role="eaten">0</div>
               <div class="stat-label">今日藏进小窝</div>
             </div>
-            <div class="stat-card">
+            <div class="stat-card" data-role="neg-stat-card" style="cursor:pointer" title="点击展开管理已投喂样本">
               <div class="stat-num rose" data-role="neg">0</div>
               <div class="stat-label">偏好样本库</div>
             </div>
@@ -1463,6 +1634,30 @@ export class FloatingPetController {
               <div class="stat-label">常驻首页库</div>
             </div>
           </div>
+
+          ${
+            this.options.onListNegativeVectors
+              ? `<div class="neg-bank-box" data-role="neg-bank-box">
+            <button type="button" class="neg-bank-head" data-role="neg-bank-toggle">
+              <span>已投喂样本（<span data-role="neg-bank-count">0</span>）</span>
+              <span class="neg-bank-head-sub" data-role="neg-bank-sub">搜索 / 管理 ▾</span>
+            </button>
+            <div class="neg-bank-body" data-role="neg-bank-body">
+              <div class="neg-bank-controls">
+                <input type="text" class="neg-bank-search" data-role="neg-bank-search" placeholder="搜索标题 / UP主…" />
+                <div class="neg-bank-sort">
+                  <button type="button" class="neg-bank-sort-btn active" data-neg-sort="recent">最近</button>
+                  <button type="button" class="neg-bank-sort-btn" data-neg-sort="hits">常拦</button>
+                </div>
+              </div>
+              <div class="neg-bank-list" data-role="neg-bank-list">
+                <span class="empty-hint">暂无已投喂样本</span>
+              </div>
+              <button type="button" class="neg-bank-more" data-role="neg-bank-more" style="display:none">加载更多</button>
+            </div>
+          </div>`
+              : ''
+          }
 
           ${
             this.options.hideHomeQuickCapture || this.options.platform === 'xiaohongshu'
@@ -1747,6 +1942,67 @@ export class FloatingPetController {
     this.statEatenEl = shadow.querySelector('[data-role="eaten"]');
     this.statNegEl = shadow.querySelector('[data-role="neg"]');
     this.statPosEl = shadow.querySelector('[data-role="pos"]');
+    this.negBankCountEl = shadow.querySelector('[data-role="neg-bank-count"]');
+    this.negBankToggleSubEl = shadow.querySelector('[data-role="neg-bank-sub"]');
+    this.negBankBodyEl = shadow.querySelector('[data-role="neg-bank-body"]');
+    this.negBankListEl = shadow.querySelector('[data-role="neg-bank-list"]');
+    this.negBankSearchEl = shadow.querySelector('[data-role="neg-bank-search"]');
+    this.negBankMoreBtn = shadow.querySelector('[data-role="neg-bank-more"]');
+
+    const toggleNegBank = () => {
+      if (!this.negBankBodyEl || !this.options.onListNegativeVectors) return;
+      this.negBankOpen = !this.negBankOpen;
+      this.negBankBodyEl.classList.toggle('open', this.negBankOpen);
+      if (this.negBankToggleSubEl) {
+        this.negBankToggleSubEl.textContent = this.negBankOpen ? '收起 ▴' : '搜索 / 管理 ▾';
+      }
+      if (this.negBankOpen) {
+        void this.loadNegativeBank(true);
+      }
+    };
+    shadow
+      .querySelector<HTMLButtonElement>('[data-role="neg-bank-toggle"]')
+      ?.addEventListener('click', toggleNegBank);
+    shadow
+      .querySelector<HTMLElement>('[data-role="neg-stat-card"]')
+      ?.addEventListener('click', () => {
+        if (!this.negBankOpen) toggleNegBank();
+        this.negBankSearchEl?.focus();
+      });
+    this.negBankSearchEl?.addEventListener('input', () => {
+      this.negBankQuery = this.negBankSearchEl?.value.trim() ?? '';
+      if (this.negBankSearchTimer !== null) window.clearTimeout(this.negBankSearchTimer);
+      this.negBankSearchTimer = window.setTimeout(() => {
+        this.negBankSearchTimer = null;
+        void this.loadNegativeBank(true);
+      }, 180);
+    });
+    const sortBtns = shadow.querySelectorAll<HTMLButtonElement>('[data-neg-sort]');
+    sortBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextSort = btn.dataset.negSort === 'hits' ? 'hits' : 'recent';
+        if (nextSort === this.negBankSort) return;
+        this.negBankSort = nextSort;
+        sortBtns.forEach((b) => b.classList.toggle('active', b === btn));
+        void this.loadNegativeBank(true);
+      });
+    });
+    this.negBankMoreBtn?.addEventListener('click', () => {
+      void this.loadNegativeBank(false);
+    });
+    this.negBankListEl?.addEventListener('click', (event) => {
+      const delBtn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>(
+        '[data-del-neg-vec]',
+      );
+      const id = delBtn?.dataset.delNegVec;
+      if (!id) return;
+      delBtn.disabled = true;
+      void this.options.onRemoveVector(id).then(() => {
+        this.negBankItems = this.negBankItems.filter((item) => item.id !== id);
+        this.negBankTotal = Math.max(0, this.negBankTotal - 1);
+        this.renderNegativeBank();
+      });
+    });
     this.growthLvEl = shadow.querySelector('[data-role="growth-lv"]');
     this.growthMetaEl = shadow.querySelector('[data-role="growth-meta"]');
     this.growthFillEl = shadow.querySelector('[data-role="growth-fill"]');
@@ -2714,6 +2970,70 @@ export class FloatingPetController {
     }
   }
 
+  private async loadNegativeBank(reset: boolean): Promise<void> {
+    if (!this.options.onListNegativeVectors || !this.negBankListEl) return;
+    const offset = reset ? 0 : this.negBankItems.length;
+    if (reset) {
+      this.negBankListEl.innerHTML = '<span class="empty-hint">加载中…</span>';
+    }
+    try {
+      const res = await this.options.onListNegativeVectors({
+        query: this.negBankQuery,
+        sort: this.negBankSort,
+        offset,
+        limit: 20,
+      });
+      this.negBankItems = reset ? res.items : [...this.negBankItems, ...res.items];
+      this.negBankTotal = res.total;
+      this.negBankHasMore = res.hasMore;
+      this.renderNegativeBank();
+    } catch {
+      if (reset && this.negBankListEl) {
+        this.negBankListEl.innerHTML = '<span class="empty-hint">加载失败，请重试</span>';
+      }
+    }
+  }
+
+  private renderNegativeBank(): void {
+    if (!this.negBankListEl) return;
+    this.negBankListEl.replaceChildren();
+    if (this.negBankItems.length === 0) {
+      const empty = document.createElement('span');
+      empty.className = 'empty-hint';
+      empty.textContent = this.negBankQuery ? '没有匹配的已投喂样本' : '暂无已投喂样本';
+      this.negBankListEl.appendChild(empty);
+    } else {
+      for (const item of this.negBankItems) {
+        const row = document.createElement('div');
+        row.className = 'neg-bank-row';
+
+        const title = document.createElement('span');
+        title.className = 'neg-bank-title';
+        title.textContent = item.text;
+        title.title = `${item.text}\n拦截 ${item.hitCount} 次 · 误杀 ${item.spitCount} 次 · 权重 ${item.weight.toFixed(2)}`;
+
+        const meta = document.createElement('span');
+        meta.className = 'neg-bank-meta';
+        meta.textContent = item.hitCount > 0 ? `拦 ${item.hitCount}` : '新投喂';
+
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'neg-bank-del';
+        del.dataset.delNegVec = item.id;
+        del.title = '永久移除该已投喂样本';
+        del.textContent = '×';
+
+        row.append(title, meta, del);
+        this.negBankListEl.appendChild(row);
+      }
+    }
+    if (this.negBankMoreBtn) {
+      const remaining = Math.max(0, this.negBankTotal - this.negBankItems.length);
+      this.negBankMoreBtn.style.display = this.negBankHasMore && remaining > 0 ? '' : 'none';
+      this.negBankMoreBtn.textContent = `加载更多（剩余 ${remaining} 条）`;
+    }
+  }
+
   applySkin(skinId?: PetSkinId): void {
     const skin = setActivePetSkinId(skinId);
     this.activeSkin = skin;
@@ -2774,6 +3094,7 @@ export class FloatingPetController {
     if (this.counterEl) this.counterEl.textContent = String(status.todayEaten);
     if (this.statEatenEl) this.statEatenEl.textContent = String(status.todayEaten);
     if (this.statNegEl) this.statNegEl.textContent = String(status.negativeCount ?? 0);
+    if (this.negBankCountEl) this.negBankCountEl.textContent = String(status.negativeCount ?? 0);
     if (this.statPosEl) this.statPosEl.textContent = String(status.positiveCount ?? 0);
 
     if (status.memoryHealth && this.memHealthSummaryEl) {

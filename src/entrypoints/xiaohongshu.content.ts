@@ -294,6 +294,25 @@ export default defineContentScript({
         refreshPetStatus();
         scheduleRescanVisible(100);
       },
+      onListNegativeVectors: async (params) => {
+        const res = await sendMessage<{
+          items: Array<{
+            id: string;
+            text: string;
+            hitCount: number;
+            spitCount: number;
+            weight: number;
+            createdAt: number;
+            platform: 'bilibili' | 'xiaohongshu' | 'douyin';
+          }>;
+          total: number;
+          hasMore: boolean;
+        }>({
+          type: 'LIST_NEGATIVE_VECTORS',
+          ...params,
+        });
+        return res ?? { items: [], total: 0, hasMore: false };
+      },
       onPurgeRetiredVectors: async () => {
         await sendMessage({ type: 'PURGE_RETIRED_VECTORS' });
         refreshPetStatus();

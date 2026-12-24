@@ -16,6 +16,7 @@ import type {
   ExtensionMessage,
   FeedItemResponse,
   ImportDataResponse,
+  ListNegativeVectorsResponse,
   MatchBgmResponse,
   MatchVoiceprintResponse,
   PetDataBackup,
@@ -355,6 +356,13 @@ export default defineContentScript({
         await sendMessage({ type: 'REMOVE_VECTOR', id });
         refreshPetStatus();
         scheduleRescanVisible(100);
+      },
+      onListNegativeVectors: async (params) => {
+        const res = await sendMessage<ListNegativeVectorsResponse>({
+          type: 'LIST_NEGATIVE_VECTORS',
+          ...params,
+        });
+        return res ?? { items: [], total: 0, hasMore: false };
       },
       onPurgeRetiredVectors: async () => {
         await sendMessage({ type: 'PURGE_RETIRED_VECTORS' });
