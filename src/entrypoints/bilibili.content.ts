@@ -1092,31 +1092,11 @@ export default defineContentScript({
             autoVoiceQueuedIds.delete(bvid);
             continue;
           }
-          // Show subtle live "listening" indicator on both the pet and the card being screened.
+          // Show pure-visual listening indicator (animated waveform + skin-tinted breathing ring)
+          // directly on the card without covering thumbnails with text badges.
           pet.setListening(true);
-          let scanningBadge: HTMLElement | null = null;
+          adapter.setCardListening(binding.element, true);
           try {
-            if (window.getComputedStyle(binding.element).position === 'static') {
-              binding.element.style.position = 'relative';
-            }
-            scanningBadge = document.createElement('div');
-            scanningBadge.className = 'afp-voice-scanning';
-            Object.assign(scanningBadge.style, {
-              position: 'absolute',
-              top: '8px',
-              left: '8px',
-              zIndex: '24',
-              padding: '2px 7px',
-              borderRadius: '999px',
-              background: 'rgba(15, 23, 42, 0.78)',
-              color: '#e2e8f0',
-              fontSize: '10px',
-              fontWeight: '600',
-              pointerEvents: 'none',
-              backdropFilter: 'blur(4px)',
-            });
-            scanningBadge.textContent = '偷听筛声中…';
-            binding.element.appendChild(scanningBadge);
 
             // 128KB (~10-12s of 64kbps AAC) trimmed to valid MP4 box boundary for reliable decode.
             const wantPcm = enableAudioClap && clapReady && savedBgmCount > 0;
@@ -1231,7 +1211,7 @@ export default defineContentScript({
           } catch (err) {
             console.log('[AFP AutoVoice]', bvid, '→ 异常', err);
           } finally {
-            scanningBadge?.remove();
+            adapter.setCardListening(binding.element, false);
             pet.setListening(false);
           }
           // Gentle pacing (1.1s between cards) to stay safely under Bilibili rate limits.
