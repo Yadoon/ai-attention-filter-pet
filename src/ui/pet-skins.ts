@@ -1048,19 +1048,19 @@ export const PET_SKINS: PetSkin[] = [
   // ─── 3. AI Companion Mascot Skins (6-Pose Multi-Action Suite) ────────────────
   {
     id: 'deepseek-shark',
-    name: '鲨鱼娘',
+    name: '鲸鱼娘',
     school: 'ai-companion',
     layout: 'mascot',
     motionStyle: 'bouncy',
     badgeIcon: '✦',
-    eatPrefix: '一口吞掉',
+    eatPrefix: '一口干饭',
     synecdocheSvg:
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17c3-1 5-6 9-11 0 4 2 7 7 10"/><path d="M3 19c3 1.5 6 1.5 9 0s6-1.5 9 0"/></svg>',
     copy: {
-      eatPrefix: '一口吞掉',
-      maskHeadline: '鲨鱼娘一口吞进了深海小窝',
-      adHeadline: '鲨鱼娘顺手咬走了推广',
-      receiptTitle: '深海鲨鱼娘 · 小窝藏品条',
+      eatPrefix: '一口干饭',
+      maskHeadline: '蓝色大肥鱼一口吃进了小窝',
+      adHeadline: '鲸鱼娘顺手吃掉了推广',
+      receiptTitle: 'DeepSeek 鲸鱼娘 · 小窝藏品条',
     },
     poses: {
       idle: '/pets/deepseek-shark-idle.png',
@@ -1107,19 +1107,19 @@ export const PET_SKINS: PetSkin[] = [
   },
   {
     id: 'claude-chan',
-    name: 'Claude娘',
+    name: 'Claude大小姐',
     school: 'ai-companion',
     layout: 'mascot',
     motionStyle: 'calm',
     badgeIcon: '✦',
-    eatPrefix: '轻手收好',
+    eatPrefix: '优雅收好',
     synecdocheSvg:
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3z"/></svg>',
     copy: {
-      eatPrefix: '轻手收好',
-      maskHeadline: 'Claude娘帮你把噪音收进了小窝',
-      adHeadline: 'Claude娘顺手折起了推广卡片',
-      receiptTitle: 'Claude娘 · 书桌藏品条',
+      eatPrefix: '优雅收好',
+      maskHeadline: 'Claude大小姐把噪音收进了小窝',
+      adHeadline: 'Claude大小姐顺手折起了推广',
+      receiptTitle: 'Claude大小姐 · 书桌藏品条',
     },
     poses: {
       idle: '/pets/claude-chan-idle.png',
