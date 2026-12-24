@@ -774,6 +774,50 @@ function getOrCreateAudioTap(
   }
 }
 
+const loadedWorkletCtxs = new WeakSet<AudioContext>();
+
+const PCM_WORKLET_CODE = `
+class AfpPcmTapProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this._buf = new Int16Array(4096);
+    this._pos = 0;
+  }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (!ch) return true;
+    for (let i = 0; i < ch.length; i++) {
+      const s = Math.max(-1, Math.min(1, ch[i]));
+      this._buf[this._pos++] = s < 0 ? Math.round(s * 32768) : Math.round(s * 32767);
+      if (this._pos >= this._buf.length) {
+        const out = this._buf;
+        this.port.postMessage(out, [out.buffer]);
+        this._buf = new Int16Array(4096);
+        this._pos = 0;
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('afp-pcm-tap', AfpPcmTapProcessor);
+`;
+
+async function ensurePcmWorkletLoaded(ctx: AudioContext): Promise<boolean> {
+  if (loadedWorkletCtxs.has(ctx)) return true;
+  if (!ctx.audioWorklet) return false;
+  const blob = new Blob([PCM_WORKLET_CODE], { type: 'application/javascript' });
+  const url = URL.createObjectURL(blob);
+  try {
+    await ctx.audioWorklet.addModule(url);
+    loadedWorkletCtxs.add(ctx);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 /**
  * Sample live FFT frames (and optionally 3s of 48kHz mono PCM for CLAP) from a playing
  * <video> element without interrupting playback. Supports:
@@ -842,34 +886,35 @@ export async function captureVideoAudioSample(
   }
 
   // Optional parallel PCM recorder for local CLAP model and/or speaker voiceprint extraction.
+  // Uses AudioWorkletNode (zero deprecation warnings) instead of deprecated ScriptProcessorNode.
   const needPcmStream = capturePcm || captureVoice;
   const maxPcmSamples = Math.min(192_000, Math.round((durationMs / 1000) * tap.ctx.sampleRate));
   const pcmChunks: Int16Array[] = [];
   let pcmCount = 0;
-  let scriptNode: ScriptProcessorNode | null = null;
+  let workletNode: AudioWorkletNode | null = null;
   let silentGain: GainNode | null = null;
 
-  if (needPcmStream && typeof tap.ctx.createScriptProcessor === 'function') {
+  if (needPcmStream && typeof AudioWorkletNode !== 'undefined' && tap.ctx.audioWorklet) {
     try {
-      scriptNode = tap.ctx.createScriptProcessor(4096, 1, 1);
-      silentGain = tap.ctx.createGain();
-      silentGain.gain.value = 0;
-      scriptNode.onaudioprocess = (ev) => {
-        if (video.paused || video.ended || pcmCount >= maxPcmSamples) return;
-        const input = ev.inputBuffer.getChannelData(0);
-        const take = Math.min(input.length, maxPcmSamples - pcmCount);
-        const q = new Int16Array(take);
-        for (let i = 0; i < take; i++) {
-          q[i] = Math.max(-32768, Math.min(32767, Math.round(input[i] * 32767)));
-        }
-        pcmChunks.push(q);
-        pcmCount += take;
-      };
-      tap.source.connect(scriptNode);
-      scriptNode.connect(silentGain);
-      silentGain.connect(tap.ctx.destination);
+      const loaded = await ensurePcmWorkletLoaded(tap.ctx);
+      if (loaded) {
+        workletNode = new AudioWorkletNode(tap.ctx, 'afp-pcm-tap');
+        silentGain = tap.ctx.createGain();
+        silentGain.gain.value = 0;
+        workletNode.port.onmessage = (ev: MessageEvent<Int16Array>) => {
+          if (video.paused || video.ended || pcmCount >= maxPcmSamples) return;
+          const incoming = ev.data;
+          if (!incoming || incoming.length === 0) return;
+          const take = Math.min(incoming.length, maxPcmSamples - pcmCount);
+          pcmChunks.push(take === incoming.length ? incoming : incoming.subarray(0, take));
+          pcmCount += take;
+        };
+        tap.source.connect(workletNode);
+        workletNode.connect(silentGain);
+        silentGain.connect(tap.ctx.destination);
+      }
     } catch {
-      scriptNode = null;
+      workletNode = null;
     }
   }
 
@@ -936,10 +981,11 @@ export async function captureVideoAudioSample(
         }
       }, 50);
     }
-    if (scriptNode) {
+    if (workletNode) {
       try {
-        tap.source.disconnect(scriptNode);
-        scriptNode.disconnect();
+        workletNode.port.onmessage = null;
+        tap.source.disconnect(workletNode);
+        workletNode.disconnect();
         silentGain?.disconnect();
       } catch {
         // Ignore disconnect errors if node already detached.
@@ -1239,7 +1285,7 @@ export async function fetchAndAnalyzeBiliHoverAudio(
       const onTimeout = () => streamCtrl.abort();
       timeoutCtrl.signal.addEventListener('abort', onTimeout, { once: true });
       try {
-        const res = await fetch(url, { signal: streamCtrl.signal });
+        const res = await fetch(url, { credentials: 'omit', signal: streamCtrl.signal });
         if (!res.ok) return null;
         if (res.body && typeof res.body.getReader === 'function') {
           const reader = res.body.getReader();

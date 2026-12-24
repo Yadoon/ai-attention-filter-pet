@@ -65,7 +65,7 @@ async function fetchMediaRangeAsBase64(
     try {
       const res = await fetch(url, {
         headers: { Range: `bytes=0-${capped - 1}` },
-        credentials: 'include',
+        credentials: 'omit',
         signal: controller.signal,
       });
       if (!res.ok && res.status !== 206) {
