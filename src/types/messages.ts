@@ -47,6 +47,7 @@ export type ExtensionMessage =
       sourceItemId?: string;
     }
   | { type: 'REMOVE_BGM_FINGERPRINT'; id: string }
+  | { type: 'SET_BGM_SEVERITY'; id: string; severity: 'block' | 'penalty' }
   | { type: 'MATCH_BGM_FINGERPRINT'; embedding: number[]; pcmInt16?: number[] }
   | {
       type: 'ADD_VOICEPRINT';

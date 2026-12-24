@@ -44,6 +44,7 @@ export interface FloatingPetOptions {
     onProgress: (pct: number) => void,
   ) => Promise<{ ok: boolean; message: string }>;
   onRemoveBgm: (id: string) => Promise<void>;
+  onSetBgmSeverity?: (id: string, severity: 'block' | 'penalty') => Promise<void>;
   onCaptureVoiceprint?: (
     severity: 'block' | 'penalty',
     onProgress: (pct: number) => void,
@@ -1518,9 +1519,9 @@ export class FloatingPetController {
           <div>
             <div class="section-title">
               <span>小窝配乐集（BGM 指纹）</span>
-              <span style="font-weight:400;font-size:10px">去「小窝」快捷采样 · 点 × 移除</span>
+              <span style="font-weight:400;font-size:10px">联合=配标题/鼓点拦 · 强拦=直接拦</span>
             </div>
-            <div class="cloud" data-role="bgm-list">
+            <div data-role="bgm-list" style="display:flex;flex-direction:column;gap:5px;max-height:140px;overflow-y:auto;padding-right:2px">
               <span class="empty-hint">暂无已收录 BGM（已内置 Sold Out 等常见滥用歌名）</span>
             </div>
             <div class="backup-msg" data-role="bgm-msg"></div>
@@ -1836,10 +1837,19 @@ export class FloatingPetController {
     });
 
     this.bgmListEl?.addEventListener('click', (event) => {
-      const delBtn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-del-bgm]');
-      const id = delBtn?.dataset.delBgm;
-      if (!id) return;
-      void this.options.onRemoveBgm(id);
+      const target = event.target as HTMLElement | null;
+      const delBtn = target?.closest<HTMLButtonElement>('[data-del-bgm]');
+      const delId = delBtn?.dataset.delBgm;
+      if (delId) {
+        void this.options.onRemoveBgm(delId);
+        return;
+      }
+      const setBtn = target?.closest<HTMLButtonElement>('[data-set-bgm]');
+      const bgmId = setBtn?.dataset.setBgm;
+      const next = setBtn?.dataset.bgmNext as 'block' | 'penalty' | undefined;
+      if (bgmId && next && this.options.onSetBgmSeverity) {
+        void this.options.onSetBgmSeverity(bgmId, next);
+      }
     });
 
     const bgmButtons = () =>
@@ -3026,27 +3036,68 @@ export class FloatingPetController {
         this.bgmListEl.appendChild(empty);
       } else {
         for (const b of bgms) {
-          const isPenalty = b.severity === 'penalty';
-          const chip = document.createElement('span');
-          chip.className = 'rule-chip';
-          chip.style.background = isPenalty
-            ? 'rgba(251, 191, 36, 0.14)'
-            : 'rgba(168, 85, 247, 0.16)';
-          chip.style.borderColor = isPenalty
-            ? 'rgba(251, 191, 36, 0.4)'
-            : 'rgba(168, 85, 247, 0.4)';
-          chip.style.color = isPenalty ? '#fde68a' : '#d8b4fe';
-          const text = document.createElement('span');
-          const prefix = b.embedder === 'clap' ? '🧠' : isPenalty ? '🏷' : '🎵';
-          text.textContent = `${prefix} ${b.label}`;
+          const row = document.createElement('div');
+          row.style.cssText =
+            'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px;border-radius:8px;border:1px solid var(--at-border);background:var(--at-surface-soft,rgba(0,0,0,0.02));font-size:11px;';
+
+          const labelEl = document.createElement('span');
+          labelEl.textContent = b.embedder === 'clap' ? `${b.label}（CLAP）` : b.label;
+          labelEl.title = b.label;
+          labelEl.style.cssText =
+            'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--at-text);';
+
+          const seg = document.createElement('div');
+          seg.style.cssText = 'display:inline-flex;align-items:center;gap:2px;flex-shrink:0;';
+
+          const modes: Array<{
+            key: 'penalty' | 'block';
+            label: string;
+            activeBg: string;
+            activeColor: string;
+            activeBorder: string;
+          }> = [
+            {
+              key: 'penalty',
+              label: '联合',
+              activeBg: 'rgba(251, 191, 36, 0.22)',
+              activeColor: '#b45309',
+              activeBorder: 'rgba(217, 119, 6, 0.55)',
+            },
+            {
+              key: 'block',
+              label: '强拦',
+              activeBg: 'rgba(244, 63, 94, 0.2)',
+              activeColor: '#be123c',
+              activeBorder: 'rgba(244, 63, 94, 0.55)',
+            },
+          ];
+
+          const currSev: 'block' | 'penalty' = b.severity === 'penalty' ? 'penalty' : 'block';
+          for (const m of modes) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = m.label;
+            btn.dataset.setBgm = b.id;
+            btn.dataset.bgmNext = m.key;
+            const isActive = currSev === m.key;
+            btn.style.cssText = `padding:2px 6px;border-radius:5px;font-size:10px;line-height:1.2;cursor:pointer;border:1px solid ${
+              isActive ? m.activeBorder : 'transparent'
+            };background:${isActive ? m.activeBg : 'transparent'};color:${
+              isActive ? m.activeColor : 'var(--at-muted)'
+            };font-weight:${isActive ? '700' : '400'};`;
+            seg.appendChild(btn);
+          }
+
           const del = document.createElement('button');
           del.type = 'button';
           del.className = 'rule-del';
           del.dataset.delBgm = b.id;
           del.title = '移除该音轨指纹';
           del.textContent = '×';
-          chip.append(text, del);
-          this.bgmListEl.appendChild(chip);
+          seg.appendChild(del);
+
+          row.append(labelEl, seg);
+          this.bgmListEl.appendChild(row);
         }
       }
     }

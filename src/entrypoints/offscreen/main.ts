@@ -1136,6 +1136,12 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       return { ok: true };
     }
 
+    case 'SET_BGM_SEVERITY': {
+      await db.bgmFingerprints.update(msg.id, { severity: msg.severity });
+      await loadStateFromDb();
+      return { ok: true };
+    }
+
     case 'MATCH_BGM_FINGERPRINT': {
       if (cachedBgmAnchors.length === 0) {
         const empty: MatchBgmResponse = { ok: true, matched: false, score: 0 };

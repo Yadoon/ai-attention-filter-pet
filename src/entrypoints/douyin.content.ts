@@ -412,6 +412,10 @@ export default defineContentScript({
         await sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id });
         refreshPetStatus();
       },
+      onSetBgmSeverity: async (id, severity) => {
+        await sendMessage({ type: 'SET_BGM_SEVERITY', id, severity });
+        refreshPetStatus();
+      },
       onCaptureVoiceprint: async (severity, onProgress) => {
         const activeVideo = findActivePlayingVideo();
         if (!activeVideo) {
