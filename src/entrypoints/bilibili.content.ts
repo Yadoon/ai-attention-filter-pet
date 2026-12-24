@@ -276,6 +276,8 @@ export default defineContentScript({
     };
 
     const pet = new FloatingPetController({
+      platform: 'bilibili',
+      hideHomeQuickCapture: true,
       onConfigPatch: (patch, rescan) => {
         if (typeof patch.debugMode === 'boolean') {
           debugMode = patch.debugMode;

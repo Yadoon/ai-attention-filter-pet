@@ -28,6 +28,7 @@ import {
 
 export interface FloatingPetOptions {
   platform?: Platform;
+  hideHomeQuickCapture?: boolean;
   onConfigPatch: (patch: Partial<FilterConfig>, rescan?: boolean) => void;
   onSkinChange: (skinId: PetSkinId) => void;
   onSyncNativeDislikeChange: (enabled: boolean) => void;
@@ -1463,7 +1464,10 @@ export class FloatingPetController {
             </div>
           </div>
 
-          <div class="slider-box" style="padding:8px 10px">
+          ${
+            this.options.hideHomeQuickCapture || this.options.platform === 'xiaohongshu'
+              ? ''
+              : `<div class="slider-box" style="padding:8px 10px">
             <div class="section-title" style="margin-bottom:6px">
               <span>当前视频快捷采样</span>
               <span style="font-weight:400;font-size:10px">采样 4 秒 · 记入记忆库</span>
@@ -1477,7 +1481,8 @@ export class FloatingPetController {
               <button type="button" class="backup-btn" data-role="voice-quick-penalty" style="border-color:var(--at-accent);color:var(--at-accent)" title="采样 4.5 秒记住当前 AI 音色（配合伪因果话术联合屏蔽）">记 AI 音色 · 联合</button>
             </div>
             <div class="backup-msg" data-role="bgm-quick-msg"></div>
-          </div>
+          </div>`
+          }
 
           <div>
             <div class="section-title">
