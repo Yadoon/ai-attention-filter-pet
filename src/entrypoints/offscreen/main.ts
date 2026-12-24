@@ -10,6 +10,15 @@ import {
   matchBgmFingerprint,
   type BgmFingerprintAnchor,
 } from '@/engine/audio-fingerprint';
+import {
+  DEFAULT_VOICEPRINT_THRESHOLD,
+  loadBuiltinVoiceprintPresets,
+  matchVoiceprintWindows,
+  mergeVoiceprintCentroid,
+  type VoiceprintAnchor,
+} from '@/engine/voiceprint';
+import { evaluateSlopRhetoricSignal } from '@/engine/signals';
+import defaultVoiceprintPresets from '@/engine/voiceprint-presets.default.json';
 import { extractTopKeywords } from '@/engine/keywords';
 import { createEmptyRuleSet, type L1RuleSet } from '@/engine/l1-rules';
 import {
@@ -40,10 +49,12 @@ import type {
   ExtensionMessage,
   ImportDataResponse,
   MatchBgmResponse,
+  MatchVoiceprintResponse,
   PetDataBackup,
   PetGrowthSummary,
   PetStatus,
   RecentEatenEntry,
+  VoiceprintSummary,
 } from '@/types/messages';
 
 const MODEL_ID = 'Xenova/bge-small-zh-v1.5';
@@ -222,6 +233,40 @@ let config: FilterConfig = { ...DEFAULT_FILTER_CONFIG };
 let cachedRules: L1RuleSet = createEmptyRuleSet();
 let cachedAnchors: AnchorVector[] = [];
 let cachedBgmAnchors: BgmFingerprintAnchor[] = [];
+let cachedUserVoiceprints: VoiceprintAnchor[] = [];
+
+function getEffectiveVoiceprintBank(): VoiceprintAnchor[] {
+  const presets = loadBuiltinVoiceprintPresets(config.voiceprintPresetOverrides);
+  return [...cachedUserVoiceprints, ...presets];
+}
+
+function buildVoiceprintSummaries(): VoiceprintSummary[] {
+  const userSummaries: VoiceprintSummary[] = cachedUserVoiceprints.map((v) => ({
+    id: v.id,
+    label: v.label,
+    severity: v.severity,
+    embedder: v.embedder ?? 'dsp',
+    sampleCount: v.sampleCount ?? 1,
+    isPreset: false,
+  }));
+  const presetSummaries: VoiceprintSummary[] = (defaultVoiceprintPresets.presets ?? []).map((p) => {
+    const override = config.voiceprintPresetOverrides?.[p.id];
+    const severity: 'block' | 'penalty' | 'off' =
+      override === 'block' || override === 'penalty' || override === 'off'
+        ? override
+        : (p.defaultSeverity as 'block' | 'penalty');
+    return {
+      id: p.id,
+      label: p.label,
+      severity,
+      embedder: (p.embedder as 'dsp' | 'neural') ?? 'dsp',
+      sampleCount: 1,
+      isPreset: true,
+      group: p.group,
+    };
+  });
+  return [...userSummaries, ...presetSummaries];
+}
 const authorFeedCounts: Record<string, number> = {};
 const authorPositiveCounts: Record<string, number> = {};
 const NEST_STASH_KEY = 'afp_nest_stash_v1';
@@ -526,10 +571,11 @@ function writeConfigToStorage(
 }
 
 async function loadStateFromDb(): Promise<void> {
-  const [rules, vectors, bgms] = await Promise.all([
+  const [rules, vectors, bgms, voiceprints] = await Promise.all([
     db.rules.toArray(),
     db.vectors.toArray(),
     db.bgmFingerprints.toArray(),
+    db.voiceprints.toArray(),
   ]);
 
   const storedCfg = readConfigFromStorage();
@@ -601,6 +647,16 @@ async function loadStateFromDb(): Promise<void> {
     severity: b.severity ?? 'block',
     embedder: b.embedder ?? 'dsp',
     embedding: new Float32Array(b.embedding),
+  }));
+
+  cachedUserVoiceprints = voiceprints.map((v) => ({
+    id: v.id,
+    label: v.label,
+    severity: v.severity ?? 'block',
+    embedder: v.embedder ?? 'dsp',
+    embedding: new Float32Array(v.embedding),
+    sampleCount: v.sampleCount ?? 1,
+    isPreset: false,
   }));
 }
 
@@ -1017,6 +1073,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
           severity: b.severity,
           embedder: b.embedder ?? 'dsp',
         })),
+        voiceprints: buildVoiceprintSummaries(),
         memoryHealth: {
           slowCount,
           fastCount,
@@ -1129,6 +1186,124 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
         label: res.anchor?.label,
         severity: res.anchor?.severity,
         id: res.anchor?.id,
+      };
+      return reply;
+    }
+
+    case 'ADD_VOICEPRINT': {
+      if (!Array.isArray(msg.embedding) || msg.embedding.length === 0) {
+        return { ok: false };
+      }
+      const now = Date.now();
+      const incoming = l2Normalize(new Float32Array(msg.embedding));
+
+      if (msg.appendToId) {
+        const existing = await db.voiceprints.get(msg.appendToId);
+        if (existing) {
+          const merged = mergeVoiceprintCentroid(
+            new Float32Array(existing.embedding),
+            existing.sampleCount ?? 1,
+            incoming,
+          );
+          await db.voiceprints.update(existing.id, {
+            embedding: Array.from(merged),
+            sampleCount: (existing.sampleCount ?? 1) + 1,
+            updatedAt: now,
+          });
+          await loadStateFromDb();
+          return { ok: true, id: existing.id, sampleCount: (existing.sampleCount ?? 1) + 1 };
+        }
+      }
+
+      const id = `vp:${now}:${Math.random().toString(36).slice(2, 6)}`;
+      await db.voiceprints.put({
+        id,
+        label: msg.label.trim() || 'AI 合成音色',
+        severity: msg.severity ?? 'block',
+        embedder: 'dsp',
+        embedding: Array.from(incoming),
+        sampleCount: 1,
+        sourceItemId: msg.sourceItemId,
+        createdAt: now,
+        updatedAt: now,
+      });
+      await loadStateFromDb();
+      return { ok: true, id, sampleCount: 1 };
+    }
+
+    case 'REMOVE_VOICEPRINT': {
+      await db.voiceprints.delete(msg.id);
+      await loadStateFromDb();
+      return { ok: true };
+    }
+
+    case 'SET_VOICEPRINT_SEVERITY': {
+      if (msg.id.startsWith('preset:')) {
+        const nextOverrides = {
+          ...(config.voiceprintPresetOverrides ?? {}),
+          [msg.id]: msg.severity,
+        };
+        config = { ...config, voiceprintPresetOverrides: nextOverrides };
+        writeConfigToStorage(config, Date.now(), ['voiceprintPresetOverrides']);
+        return { ok: true };
+      }
+      if (msg.severity === 'off') {
+        await db.voiceprints.delete(msg.id);
+      } else {
+        await db.voiceprints.update(msg.id, {
+          severity: msg.severity,
+          updatedAt: Date.now(),
+        });
+      }
+      await loadStateFromDb();
+      return { ok: true };
+    }
+
+    case 'MATCH_VOICEPRINT': {
+      if (config.enableVoiceprintGuard === false || !Array.isArray(msg.windows) || msg.windows.length === 0) {
+        const empty: MatchVoiceprintResponse = { ok: true, matched: false, score: 0 };
+        return empty;
+      }
+      const bank = getEffectiveVoiceprintBank();
+      if (bank.length === 0) {
+        const empty: MatchVoiceprintResponse = { ok: true, matched: false, score: 0 };
+        return empty;
+      }
+
+      const probeWindows = msg.windows
+        .filter((w) => Array.isArray(w) && w.length > 0)
+        .map((w) => new Float32Array(w));
+      const res = matchVoiceprintWindows(probeWindows, bank, DEFAULT_VOICEPRINT_THRESHOLD, 'dsp');
+      if (!res.matched || !res.anchor) {
+        const miss: MatchVoiceprintResponse = {
+          ok: true,
+          matched: false,
+          score: res.score,
+          matchedWindowCount: res.matchedWindowCount,
+        };
+        return miss;
+      }
+
+      let escalatedByRhetoric = false;
+      let rhetoricNotes: string[] | undefined;
+      if (res.anchor.severity === 'penalty' && config.enableSlopRhetoricGuard !== false) {
+        const rhetoric = evaluateSlopRhetoricSignal(msg.title, msg.author);
+        if (rhetoric.matched) {
+          escalatedByRhetoric = true;
+          rhetoricNotes = rhetoric.notes;
+        }
+      }
+
+      const reply: MatchVoiceprintResponse = {
+        ok: true,
+        matched: true,
+        score: res.score,
+        matchedWindowCount: res.matchedWindowCount,
+        label: res.anchor.label,
+        severity: res.anchor.severity,
+        id: res.anchor.id,
+        escalatedByRhetoric,
+        rhetoricNotes,
       };
       return reply;
     }

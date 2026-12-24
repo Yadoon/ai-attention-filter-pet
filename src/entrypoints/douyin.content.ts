@@ -7,6 +7,7 @@ import {
   findAllVideos,
 } from '@/engine/audio-fingerprint';
 import { isClickbaitTitle } from '@/engine/l1-rules';
+import { computeVoiceprintCentroid } from '@/engine/voiceprint';
 import type { NormalizedItem } from '@/types/item';
 import type {
   EvaluateBatchResponse,
@@ -15,6 +16,7 @@ import type {
   FeedItemResponse,
   ImportDataResponse,
   MatchBgmResponse,
+  MatchVoiceprintResponse,
   PetDataBackup,
   PetStatus,
   SyncNowResponse,
@@ -130,6 +132,7 @@ export default defineContentScript({
     let debugMode = false;
     let enableAudioStyleGuard = true;
     let enableAudioClap = false;
+    let enableVoiceprintGuard = true;
     let clapReady = false;
     let savedBgmCount = 0;
     const checkedVideoSrc = new WeakMap<HTMLVideoElement, string>();
@@ -232,6 +235,7 @@ export default defineContentScript({
             debugMode = status.config.debugMode ?? false;
             enableAudioStyleGuard = status.config.enableAudioStyleGuard ?? true;
             enableAudioClap = status.config.enableAudioClap ?? false;
+            enableVoiceprintGuard = status.config.enableVoiceprintGuard ?? true;
             clapReady = Boolean(status.clapReady);
             savedBgmCount = status.bgmFingerprints?.length ?? 0;
             pet.syncStatus(status);
@@ -398,6 +402,50 @@ export default defineContentScript({
       },
       onRemoveBgm: async (id) => {
         await sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id });
+        refreshPetStatus();
+      },
+      onCaptureVoiceprint: async (severity, onProgress) => {
+        const activeVideo = findActivePlayingVideo();
+        if (!activeVideo) {
+          return { ok: false, message: '未检测到视频播放器，请先点开任意抖音视频' };
+        }
+        pet.setListening(true);
+        const sample = await sampleDouyinVideo(activeVideo, false, onProgress, (bars) =>
+          pet.updateListeningSpectrum(bars),
+        ).finally(() => {
+          pet.setListening(false);
+        });
+        if (!sample?.voiceWindows || sample.voiceWindows.length === 0) {
+          return { ok: false, message: '未检测到清晰人声：请确保视频正在口播且有声音' };
+        }
+        const centroid = computeVoiceprintCentroid(
+          sample.voiceWindows.map((w) => new Float32Array(w)),
+        );
+        if (!centroid) {
+          return { ok: false, message: '人声声纹提取失败，请换一段口播重试' };
+        }
+        const label =
+          document
+            .querySelector<HTMLElement>('[data-e2e="video-desc"], [data-e2e="video-title"]')
+            ?.textContent?.trim()
+            .slice(0, 10) || '抖音AI音色';
+        await sendMessage({
+          type: 'ADD_VOICEPRINT',
+          label: `AI音色·${label}`,
+          severity,
+          embedding: Array.from(centroid),
+        });
+        pet.triggerBgmDisgust();
+        refreshPetStatus();
+        const tag = severity === 'penalty' ? '联合屏蔽' : '见声就杀';
+        return { ok: true, message: `✅ 已记住「AI音色·${label}」(${tag})` };
+      },
+      onSetVoiceprintSeverity: async (id, severity) => {
+        await sendMessage({ type: 'SET_VOICEPRINT_SEVERITY', id, severity });
+        refreshPetStatus();
+      },
+      onRemoveVoiceprint: async (id) => {
+        await sendMessage({ type: 'REMOVE_VOICEPRINT', id });
         refreshPetStatus();
       },
       onRequestRefreshStatus: refreshPetStatus,
@@ -723,6 +771,43 @@ export default defineContentScript({
               const reason = `命中BGM「${match.label ?? 'BGM'}」(${match.score.toFixed(2)})`;
               pet.setAudioDiagnostic(`最近听歌 ${diagBase} → ${reason}`, true);
               pet.triggerBgmDisgust();
+              return;
+            }
+          }
+        }
+        if (enableVoiceprintGuard && sample.voiceWindows && sample.voiceWindows.length > 0) {
+          const vpMatch = await sendMessage<MatchVoiceprintResponse>({
+            type: 'MATCH_VOICEPRINT',
+            windows: sample.voiceWindows,
+            title: pageTitle,
+          });
+          if (vpMatch?.ok && vpMatch.matched) {
+            if (vpMatch.severity === 'block' || vpMatch.escalatedByRhetoric) {
+              const modeTag = vpMatch.escalatedByRhetoric ? '+伪因果话术' : '';
+              const reason = `命中AI音色「${vpMatch.label ?? 'AI配音'}」${modeTag}(${vpMatch.score.toFixed(2)})`;
+              pet.setAudioDiagnostic(`最近听声 ${diagBase} → ${reason}`, true);
+              pet.triggerBgmDisgust();
+              const existingToast = document.getElementById('afp-voice-toast');
+              if (existingToast) existingToast.remove();
+              const vt = document.createElement('div');
+              vt.id = 'afp-voice-toast';
+              Object.assign(vt.style, {
+                position: 'fixed',
+                right: '24px',
+                bottom: '112px',
+                zIndex: '2147483647',
+                maxWidth: '300px',
+                padding: '8px 12px',
+                borderRadius: '10px',
+                background: 'rgba(24, 24, 30, 0.94)',
+                color: '#fecdd3',
+                fontSize: '12px',
+                border: '1px solid rgba(244, 63, 94, 0.55)',
+                pointerEvents: 'none',
+              });
+              vt.textContent = reason;
+              document.body.appendChild(vt);
+              window.setTimeout(() => vt.remove(), 4500);
               return;
             }
           }

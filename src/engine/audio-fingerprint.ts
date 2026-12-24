@@ -1,4 +1,5 @@
 import { dotProduct, l2Normalize } from './l2-vector';
+import { analyzeSpeechVsMusic, extractVoiceprintWindows } from './voiceprint';
 
 export const BGM_FINGERPRINT_DIM = 64;
 export const DEFAULT_BGM_MATCH_THRESHOLD = 0.88;
@@ -28,6 +29,8 @@ export interface AudioStyleAnalysis {
   loopScore: number;
   /** True when the 4s clip is mostly calm human speech without heavy BGM. */
   isLikelySpeechOnly: boolean;
+  /** 0..1 Scheirer-Slaney speech-vs-music score (4Hz modulation + pause ratio + ZCR std). */
+  speechScore?: number;
   /** True when physical style strongly indicates annoying heavy bass remix or meme loop. */
   hardDisgust: boolean;
   /** Human-readable physical style tags. */
@@ -39,6 +42,8 @@ export interface CapturedAudioSample {
   style: AudioStyleAnalysis;
   /** Optional 48kHz mono PCM quantized to Int16 for local CLAP semantic audio inference. */
   pcmInt16?: number[];
+  /** Sliding-window 64-dim speaker voiceprint vectors (2.2s windows) extracted from voiced speech. */
+  voiceWindows?: number[][];
 }
 
 /**
@@ -507,40 +512,83 @@ function base64ToArrayBuffer(b64: string): ArrayBuffer {
   return bytes.buffer;
 }
 
+/**
+ * Trim truncated Range-fetched fragmented MP4 (m4s/m4a) buffers to the last complete
+ * top-level box boundary (dropping any trailing half-downloaded moof/mdat pair) so
+ * Web Audio's `decodeAudioData` reliably succeeds instead of throwing EncodingError.
+ */
+function trimToValidMp4Boxes(buf: ArrayBuffer): ArrayBuffer {
+  if (buf.byteLength < 16) return buf;
+  const view = new DataView(buf);
+  const firstType = String.fromCharCode(
+    view.getUint8(4),
+    view.getUint8(5),
+    view.getUint8(6),
+    view.getUint8(7),
+  );
+  if (firstType !== 'ftyp' && firstType !== 'styp' && firstType !== 'moov') {
+    return buf;
+  }
+  let pos = 0;
+  let validEnd = 0;
+  while (pos + 8 <= buf.byteLength) {
+    const size = view.getUint32(pos);
+    const boxType = String.fromCharCode(
+      view.getUint8(pos + 4),
+      view.getUint8(pos + 5),
+      view.getUint8(pos + 6),
+      view.getUint8(pos + 7),
+    );
+    if (size < 8 || pos + size > buf.byteLength) break;
+    pos += size;
+    if (boxType !== 'moof') {
+      validEnd = pos;
+    }
+  }
+  return validEnd >= 4096 ? buf.slice(0, validEnd) : buf;
+}
+
 async function fetchMediaRangeViaExtension(
   url: string,
   maxBytes = 983_040,
-): Promise<ArrayBuffer | null> {
+): Promise<{ buf: ArrayBuffer | null; error?: string }> {
   const rt = (
     globalThis as unknown as {
       chrome?: {
         runtime?: {
           sendMessage?: (
             msg: unknown,
-            cb: (res: { ok?: boolean; base64?: string } | undefined) => void,
+            cb: (res: { ok?: boolean; base64?: string; error?: string } | undefined) => void,
           ) => void;
-          lastError?: unknown;
+          lastError?: { message?: string };
         };
       };
     }
   ).chrome?.runtime;
-  if (!rt || typeof rt.sendMessage !== 'function') return null;
+  if (!rt || typeof rt.sendMessage !== 'function') return { buf: null, error: 'no-chrome-runtime' };
 
-  return new Promise<ArrayBuffer | null>((resolve) => {
+  return new Promise<{ buf: ArrayBuffer | null; error?: string }>((resolve) => {
+    const timer = window.setTimeout(() => resolve({ buf: null, error: 'rpc-timeout' }), 6500);
     try {
       rt.sendMessage?.({ type: 'FETCH_MEDIA_RANGE', url, maxBytes }, (res) => {
-        if (rt.lastError || !res?.ok || !res.base64) {
-          resolve(null);
+        window.clearTimeout(timer);
+        if (rt.lastError) {
+          resolve({ buf: null, error: `lastError:${rt.lastError.message ?? 'unknown'}` });
+          return;
+        }
+        if (!res?.ok || !res.base64) {
+          resolve({ buf: null, error: res?.error ?? 'empty-response' });
           return;
         }
         try {
-          resolve(base64ToArrayBuffer(res.base64));
+          resolve({ buf: base64ToArrayBuffer(res.base64) });
         } catch {
-          resolve(null);
+          resolve({ buf: null, error: 'base64-decode-failed' });
         }
       });
-    } catch {
-      resolve(null);
+    } catch (err) {
+      window.clearTimeout(timer);
+      resolve({ buf: null, error: err instanceof Error ? err.message : 'send-throw' });
     }
   });
 }
@@ -641,7 +689,7 @@ async function captureMediaUrlRangeSample(
   onSpectrum?: (bars: number[]) => void,
 ): Promise<CapturedAudioSample | null> {
   onProgress?.(25);
-  const buf = await fetchMediaRangeViaExtension(url, 983_040);
+  const { buf } = await fetchMediaRangeViaExtension(url, 983_040);
   if (!buf || buf.byteLength < 1024) return null;
   return decodeAndAnalyzeAudioBuffer(buf, capturePcm, onProgress, onSpectrum);
 }
@@ -739,6 +787,7 @@ export async function captureVideoAudioSample(
   onProgress?: (pct: number) => void,
   capturePcm = false,
   onSpectrum?: (bars: number[]) => void,
+  captureVoice = true,
 ): Promise<CapturedAudioSample | null> {
   const directUrl = extractCandidateMediaUrl(video);
   const isMuted = video.muted || video.volume === 0;
@@ -792,14 +841,15 @@ export async function captureVideoAudioSample(
     }
   }
 
-  // Optional parallel PCM recorder for local CLAP model (capped at 3s @ 48kHz = 144,000 samples).
-  const maxPcmSamples = Math.min(144_000, Math.round((durationMs / 1000) * tap.ctx.sampleRate));
+  // Optional parallel PCM recorder for local CLAP model and/or speaker voiceprint extraction.
+  const needPcmStream = capturePcm || captureVoice;
+  const maxPcmSamples = Math.min(192_000, Math.round((durationMs / 1000) * tap.ctx.sampleRate));
   const pcmChunks: Int16Array[] = [];
   let pcmCount = 0;
   let scriptNode: ScriptProcessorNode | null = null;
   let silentGain: GainNode | null = null;
 
-  if (capturePcm && typeof tap.ctx.createScriptProcessor === 'function') {
+  if (needPcmStream && typeof tap.ctx.createScriptProcessor === 'function') {
     try {
       scriptNode = tap.ctx.createScriptProcessor(4096, 1, 1);
       silentGain = tap.ctx.createGain();
@@ -921,18 +971,39 @@ export async function captureVideoAudioSample(
   const style = analyzeAudioStyle(frames, tap.ctx.sampleRate, tap.analyser.fftSize);
 
   let pcmInt16: number[] | undefined;
+  let voiceWindows: number[][] | undefined;
   if (pcmCount >= 24_000) {
-    const merged = new Array<number>(pcmCount);
+    const floatPcm = new Float32Array(pcmCount);
+    const merged = capturePcm ? new Array<number>(Math.min(pcmCount, 144_000)) : undefined;
     let offset = 0;
     for (const chunk of pcmChunks) {
       for (let i = 0; i < chunk.length; i++) {
-        merged[offset++] = chunk[i];
+        const val = chunk[i];
+        floatPcm[offset] = val / 32767;
+        if (merged && offset < merged.length) {
+          merged[offset] = val;
+        }
+        offset++;
       }
     }
     pcmInt16 = merged;
+    if (captureVoice) {
+      const smd = analyzeSpeechVsMusic(floatPcm, tap.ctx.sampleRate);
+      style.speechScore = smd.speechScore;
+      style.isLikelySpeechOnly =
+        smd.isSpeechDominant && style.bassBeatScore < 0.38 && style.loopScore < 0.68;
+      if (style.isLikelySpeechOnly) {
+        style.flags = [];
+        style.hardDisgust = false;
+      }
+      const wins = extractVoiceprintWindows(floatPcm, tap.ctx.sampleRate);
+      if (wins.length > 0) {
+        voiceWindows = wins.map((w) => Array.from(w));
+      }
+    }
   }
 
-  return { fingerprint, style, pcmInt16 };
+  return { fingerprint, style, pcmInt16, voiceWindows };
 }
 
 export async function captureVideoAudioFingerprint(
@@ -1052,6 +1123,14 @@ export function analyzeDecodedPcm(
   if (normSq <= 0.01) return null;
 
   const style = analyzeAudioStyle(frames, sampleRate, fftSize);
+  const smd = analyzeSpeechVsMusic(pcm, sampleRate);
+  style.speechScore = smd.speechScore;
+  style.isLikelySpeechOnly =
+    smd.isSpeechDominant && style.bassBeatScore < 0.38 && style.loopScore < 0.68;
+  if (style.isLikelySpeechOnly) {
+    style.flags = [];
+    style.hardDisgust = false;
+  }
 
   let pcmInt16: number[] | undefined;
   if (capturePcmForClap) {
@@ -1068,7 +1147,11 @@ export function analyzeDecodedPcm(
     pcmInt16 = out;
   }
 
-  return { fingerprint, style, pcmInt16 };
+  const rawVoiceWindows = extractVoiceprintWindows(pcm, sampleRate);
+  const voiceWindows =
+    rawVoiceWindows.length > 0 ? rawVoiceWindows.map((w) => Array.from(w)) : undefined;
+
+  return { fingerprint, style, pcmInt16, voiceWindows };
 }
 
 /**
@@ -1079,26 +1162,43 @@ export async function fetchAndAnalyzeBiliHoverAudio(
   bvid: string,
   capturePcmForClap = false,
   signal?: AbortSignal,
-): Promise<{ sample: CapturedAudioSample | null; bgmTitle?: string }> {
+  rangeBytes = 163839,
+): Promise<{
+  sample: CapturedAudioSample | null;
+  bgmTitle?: string;
+  rateLimited?: boolean;
+  error?: string;
+}> {
+  const timeoutCtrl = new AbortController();
+  const timer = window.setTimeout(() => timeoutCtrl.abort(), 7000);
+  const onParentAbort = () => timeoutCtrl.abort();
+  signal?.addEventListener('abort', onParentAbort, { once: true });
+
   try {
     // 1. Get cid (and any official bgm info) from Bilibili's lightweight view API.
     const viewRes = await fetch(
       `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`,
-      { credentials: 'include', signal },
+      { credentials: 'include', signal: timeoutCtrl.signal },
     );
-    if (!viewRes.ok) return { sample: null };
+    if (viewRes.status === 412 || viewRes.status === 429) {
+      return { sample: null, rateLimited: true, error: `view-http-${viewRes.status}` };
+    }
+    if (!viewRes.ok) return { sample: null, error: `view-http-${viewRes.status}` };
     const viewJson = (await viewRes.json()) as {
       data?: { cid?: number; pages?: Array<{ cid?: number }> };
     };
     const cid = viewJson.data?.cid ?? viewJson.data?.pages?.[0]?.cid;
-    if (!cid) return { sample: null };
+    if (!cid) return { sample: null, error: 'no-cid' };
 
     // 2. Request DASH audio stream URLs (pick lowest-bandwidth audio track ~64kbps to save data).
     const playRes = await fetch(
       `https://api.bilibili.com/x/player/playurl?bvid=${encodeURIComponent(bvid)}&cid=${cid}&qn=16&fnval=16`,
-      { credentials: 'include', signal },
+      { credentials: 'include', signal: timeoutCtrl.signal },
     );
-    if (!playRes.ok) return { sample: null };
+    if (playRes.status === 412 || playRes.status === 429) {
+      return { sample: null, rateLimited: true, error: `playurl-http-${playRes.status}` };
+    }
+    if (!playRes.ok) return { sample: null, error: `playurl-http-${playRes.status}` };
     const playJson = (await playRes.json()) as {
       data?: {
         dash?: {
@@ -1107,41 +1207,121 @@ export async function fetchAndAnalyzeBiliHoverAudio(
             baseUrl?: string;
             base_url?: string;
             backupUrl?: string[];
+            backup_url?: string[];
           }>;
         };
       };
     };
     const audioTracks = playJson.data?.dash?.audio;
-    if (!Array.isArray(audioTracks) || audioTracks.length === 0) return { sample: null };
+    if (!Array.isArray(audioTracks) || audioTracks.length === 0) {
+      return { sample: null, error: 'no-dash-audio' };
+    }
 
     const sorted = [...audioTracks].sort((a, b) => (a.bandwidth ?? 0) - (b.bandwidth ?? 0));
-    const audioUrl = sorted[0]?.baseUrl ?? sorted[0]?.base_url ?? sorted[0]?.backupUrl?.[0];
-    if (!audioUrl) return { sample: null };
+    const track = sorted[0];
+    const candidates = [
+      track?.baseUrl,
+      track?.base_url,
+      ...(track?.backupUrl ?? []),
+      ...(track?.backup_url ?? []),
+    ].filter((u): u is string => typeof u === 'string' && u.startsWith('http'));
+    // Prefer official bilivideo.com / bilivideo.cn CDN over slow/flaky PCDN mirrors.
+    const audioUrl =
+      candidates.find((u) => /\.bilivideo\.(com|cn)\//i.test(u)) ?? candidates[0];
+    if (!audioUrl) return { sample: null, error: 'no-audio-url' };
 
-    // 3. Fetch first 160 KB (~12-18s of 64kbps AAC) with Range header.
-    const audioRes = await fetch(audioUrl, {
-      headers: { Range: 'bytes=0-163839' },
-      signal,
-    });
-    if (!audioRes.ok && audioRes.status !== 206) return { sample: null };
-    const arrayBuffer = await audioRes.arrayBuffer();
-    if (arrayBuffer.byteLength < 8192) return { sample: null };
+    // 3. Fetch first rangeBytes via CORS-simple streaming GET (NO Range header -> skips
+    //    OPTIONS preflight which Bilibili CDN rejects with 404, while browser automatically
+    //    sends Referer: https://www.bilibili.com/ so CDN returns 200 OK instead of 403!).
+    //    Cancel the stream immediately once `rangeBytes` have arrived.
+    const fetchStreamingPrefix = async (url: string): Promise<ArrayBuffer | null> => {
+      const streamCtrl = new AbortController();
+      const onTimeout = () => streamCtrl.abort();
+      timeoutCtrl.signal.addEventListener('abort', onTimeout, { once: true });
+      try {
+        const res = await fetch(url, { signal: streamCtrl.signal });
+        if (!res.ok) return null;
+        if (res.body && typeof res.body.getReader === 'function') {
+          const reader = res.body.getReader();
+          const chunks: Uint8Array[] = [];
+          let total = 0;
+          const target = rangeBytes + 1;
+          while (total < target) {
+            const { done, value } = await reader.read();
+            if (done || !value) break;
+            const take = Math.min(value.byteLength, target - total);
+            chunks.push(take < value.byteLength ? value.subarray(0, take) : value);
+            total += take;
+            if (total >= target) {
+              await reader.cancel().catch(() => {});
+              streamCtrl.abort();
+              break;
+            }
+          }
+          if (total < 8192) return null;
+          const merged = new Uint8Array(total);
+          let off = 0;
+          for (const c of chunks) {
+            merged.set(c, off);
+            off += c.byteLength;
+          }
+          return merged.buffer;
+        }
+        const full = await res.arrayBuffer();
+        return full.byteLength >= 8192 ? full.slice(0, rangeBytes + 1) : null;
+      } catch {
+        return null;
+      } finally {
+        timeoutCtrl.signal.removeEventListener('abort', onTimeout);
+      }
+    };
 
-    // 4. Decode completely silently using OfflineAudioContext / AudioContext.
+    let arrayBuffer = await fetchStreamingPrefix(audioUrl);
+    if (!arrayBuffer) {
+      const altUrl = candidates.find((u) => u !== audioUrl);
+      if (altUrl) {
+        arrayBuffer = await fetchStreamingPrefix(altUrl);
+      }
+    }
+    if (!arrayBuffer || arrayBuffer.byteLength < 8192) {
+      return { sample: null, error: 'stream-prefix-failed' };
+    }
+
+    // 4. Trim to valid MP4 box boundary and decode completely silently using OfflineAudioContext.
+    const cleanBuf = trimToValidMp4Boxes(arrayBuffer);
+    const OfflineCtx =
+      window.OfflineAudioContext ||
+      (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext })
+        .webkitOfflineAudioContext;
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return { sample: null };
-    const ctx = new AudioCtx();
-    try {
-      const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
-      const mono = decoded.getChannelData(0);
-      const sample = analyzeDecodedPcm(mono, decoded.sampleRate, capturePcmForClap);
-      return { sample };
-    } finally {
-      void ctx.close().catch(() => {});
+
+    let decoded: AudioBuffer;
+    if (OfflineCtx) {
+      const offline = new OfflineCtx(1, 1, 48000);
+      decoded = await offline.decodeAudioData(cleanBuf.slice(0));
+    } else if (AudioCtx) {
+      const ctx = new AudioCtx();
+      try {
+        decoded = await ctx.decodeAudioData(cleanBuf.slice(0));
+      } finally {
+        void ctx.close().catch(() => {});
+      }
+    } else {
+      return { sample: null, error: 'no-audio-ctx' };
     }
-  } catch {
-    return { sample: null };
+
+    const mono = decoded.getChannelData(0);
+    const sample = analyzeDecodedPcm(mono, decoded.sampleRate, capturePcmForClap);
+    return sample ? { sample } : { sample: null, error: 'analyze-null' };
+  } catch (err) {
+    return {
+      sample: null,
+      error: err instanceof Error ? err.message : 'fetch-decode-error',
+    };
+  } finally {
+    window.clearTimeout(timer);
+    signal?.removeEventListener('abort', onParentAbort);
   }
 }

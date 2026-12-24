@@ -44,6 +44,12 @@ export interface FloatingPetOptions {
     onProgress: (pct: number) => void,
   ) => Promise<{ ok: boolean; message: string }>;
   onRemoveBgm: (id: string) => Promise<void>;
+  onCaptureVoiceprint?: (
+    severity: 'block' | 'penalty',
+    onProgress: (pct: number) => void,
+  ) => Promise<{ ok: boolean; message: string }>;
+  onSetVoiceprintSeverity?: (id: string, severity: 'block' | 'penalty' | 'off') => Promise<void>;
+  onRemoveVoiceprint?: (id: string) => Promise<void>;
   onRequestRefreshStatus: () => void;
   onExportData: () => Promise<ExportDataResponse>;
   onImportData: (data: PetDataBackup) => Promise<ImportDataResponse>;
@@ -1456,56 +1462,21 @@ export class FloatingPetController {
             </div>
           </div>
 
-          <div class="growth-card">
-            <div class="growth-head">
-              <span class="growth-lv">
-                <span class="growth-lv-pill" data-role="growth-lv">Lv.1</span>
-                <span>绒团鸮 1→6 图鉴</span>
-              </span>
-              <span class="growth-meta" data-role="growth-meta">已点亮 0/6 · 点头像可换肤</span>
-            </div>
-            <div class="growth-bar">
-              <div class="growth-fill" data-role="growth-fill" style="width: 8%"></div>
-            </div>
-            <div class="evo-grid" data-role="evo-grid"></div>
-          </div>
-
-          <label class="toggle-row" data-only-platform="bilibili">
-            <span>顺手藏起推广卡片</span>
-            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.hideAds ? 'checked' : ''} data-role="hide-ads" />
-          </label>
-
-          <label class="toggle-row" data-only-platform="bilibili">
-            <span>顺手藏起直播 / 番剧 / 课堂 / 游戏卡片</span>
-            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.hideFloorCards ? 'checked' : ''} data-role="hide-floor" />
-          </label>
-
-          <label class="toggle-row">
-            <span>音轨防洗脑守卫（鼓点 / 循环 / 滥用BGM）</span>
-            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableAudioStyleGuard ? 'checked' : ''} data-role="audio-guard" />
-          </label>
-
           <div class="slider-box" style="padding:8px 10px">
             <div class="section-title" style="margin-bottom:6px">
-              <span>把当前视频配乐收进小窝</span>
-              <span style="font-weight:400;font-size:10px">采样 4 秒</span>
+              <span>当前视频快捷采样</span>
+              <span style="font-weight:400;font-size:10px">采样 4 秒 · 记入记忆库</span>
             </div>
             <div class="backup-row">
-              <button type="button" class="backup-btn" data-role="bgm-quick-block" style="border-color:var(--at-danger);color:var(--at-danger)" title="采样 4 秒把这段配乐收进小窝，以后听到会捂耳提醒">收进小窝（4秒）</button>
-              <button type="button" class="backup-btn" data-role="bgm-quick-penalty" style="border-color:var(--at-accent);color:var(--at-accent)" title="给这段高频配乐记一笔，结合标题或强鼓点温和提醒">记一笔（4秒）</button>
+              <button type="button" class="backup-btn" data-role="bgm-quick-block" style="border-color:var(--at-danger);color:var(--at-danger)" title="采样 4 秒把这段配乐收进小窝，以后听到会捂耳提醒">记 BGM · 强拦</button>
+              <button type="button" class="backup-btn" data-role="bgm-quick-penalty" style="border-color:var(--at-accent);color:var(--at-accent)" title="给这段高频配乐记一笔，结合标题或强鼓点温和提醒">记 BGM · 降权</button>
+            </div>
+            <div class="backup-row" style="margin-top:6px">
+              <button type="button" class="backup-btn" data-role="voice-quick-block" style="border-color:var(--at-danger);color:var(--at-danger)" title="采样 4.5 秒记住当前 AI 解说音色（见声就杀）">记 AI 音色 · 强拦</button>
+              <button type="button" class="backup-btn" data-role="voice-quick-penalty" style="border-color:var(--at-accent);color:var(--at-accent)" title="采样 4.5 秒记住当前 AI 音色（配合伪因果话术联合屏蔽）">记 AI 音色 · 联合</button>
             </div>
             <div class="backup-msg" data-role="bgm-quick-msg"></div>
           </div>
-
-          <label class="toggle-row" data-only-platform="bilibili">
-            <span>悬停卡片静默试听预警</span>
-            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableHoverAudioPreview ? 'checked' : ''} data-role="hover-audio" />
-          </label>
-
-          <label class="toggle-row" data-only-platform="bilibili">
-            <span>直接收走已藏卡片（无遮罩补位）</span>
-            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.removeBlockedCards ? 'checked' : ''} data-role="remove-blocked" />
-          </label>
 
           <div>
             <div class="section-title">
@@ -1525,7 +1496,7 @@ export class FloatingPetController {
           </div>
         </div>
 
-        <!-- Tab 2: 记忆（v4 体检、白库、黑名单、音轨指纹） -->
+        <!-- Tab 2: 记忆（体检、AI 音色声纹库、BGM 音轨库、黑名单、白库） -->
         <div class="tab-pane" data-pane="memory">
           <div class="slider-box" style="padding:8px 10px">
             <div class="section-title" style="margin-bottom:4px">
@@ -1534,6 +1505,27 @@ export class FloatingPetController {
             </div>
             <div class="empty-hint" data-role="mem-health-summary" style="color:var(--at-text);line-height:1.5">长期慢记忆 0 · 短期快记忆 0 · 软遗忘 0 · 已退役 0</div>
             <div class="cloud" data-role="mem-evicted-list" style="margin-top:4px;display:none"></div>
+          </div>
+
+          <div>
+            <div class="section-title">
+              <span>AI 音色声纹库</span>
+              <span style="font-weight:400;font-size:10px">联合=配话术拦 · 强拦=见声就杀</span>
+            </div>
+            <div data-role="voiceprint-list" style="display:flex;flex-direction:column;gap:5px;max-height:165px;overflow-y:auto;padding-right:2px"></div>
+          </div>
+
+          <div>
+            <div class="section-title"><span>小窝配乐集（BGM 指纹）</span></div>
+            <div class="backup-row" style="margin-bottom:6px">
+              <button type="button" class="backup-btn" data-role="bgm-capture-btn" style="border-color:var(--at-danger);color:var(--at-danger)">收进小窝（4秒）</button>
+              <button type="button" class="backup-btn" data-role="bgm-penalty-btn" style="border-color:var(--at-accent);color:var(--at-accent)">记一笔（4秒）</button>
+            </div>
+            <div class="cloud" data-role="bgm-list">
+              <span class="empty-hint">暂无已收录 BGM（已内置 Sold Out 等常见滥用歌名）</span>
+            </div>
+            <div class="backup-msg" data-role="bgm-msg"></div>
+            <div class="empty-hint" data-role="audio-diag" style="margin-top:4px;line-height:1.4;font-family:ui-monospace,monospace"></div>
           </div>
 
           <div data-role="pos-section" style="display:none">
@@ -1551,27 +1543,24 @@ export class FloatingPetController {
               <span class="empty-hint">暂无自定义屏蔽词</span>
             </div>
           </div>
-
-          <div>
-            <div class="section-title"><span>小窝配乐集（收进小窝 / 记一笔）</span></div>
-            <div class="backup-row" style="margin-bottom:6px">
-              <button type="button" class="backup-btn" data-role="bgm-capture-btn" style="border-color:var(--at-danger);color:var(--at-danger)">收进小窝（4秒）</button>
-              <button type="button" class="backup-btn" data-role="bgm-penalty-btn" style="border-color:var(--at-accent);color:var(--at-accent)">记一笔（4秒）</button>
-            </div>
-            <label class="toggle-row" style="margin-bottom:6px">
-              <span>音频大模型 CLAP（风格泛化 · <span data-role="clap-status" style="color:var(--at-muted)">未开启</span>）</span>
-              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableAudioClap ? 'checked' : ''} data-role="audio-clap" />
-            </label>
-            <div class="cloud" data-role="bgm-list">
-              <span class="empty-hint">暂无已收录 BGM（已内置 Sold Out 等常见滥用歌名）</span>
-            </div>
-            <div class="backup-msg" data-role="bgm-msg"></div>
-            <div class="empty-hint" data-role="audio-diag" style="margin-top:4px;line-height:1.4;font-family:ui-monospace,monospace"></div>
-          </div>
         </div>
 
-        <!-- Tab 3: 设置（主题包、阈值滑块、云同步） -->
+        <!-- Tab 3: 设置（外观与图鉴、守卫开关、灵敏度滑块、云同步） -->
         <div class="tab-pane" data-pane="settings">
+          <div class="growth-card">
+            <div class="growth-head">
+              <span class="growth-lv">
+                <span class="growth-lv-pill" data-role="growth-lv">Lv.1</span>
+                <span>绒团鸮 1→6 图鉴</span>
+              </span>
+              <span class="growth-meta" data-role="growth-meta">已点亮 0/6 · 点头像可换肤</span>
+            </div>
+            <div class="growth-bar">
+              <div class="growth-fill" data-role="growth-fill" style="width: 8%"></div>
+            </div>
+            <div class="evo-grid" data-role="evo-grid"></div>
+          </div>
+
           <div>
             <div class="section-title"><span>宠物主题包</span></div>
             <div class="skin-picker" data-role="skin-picker">
@@ -1608,6 +1597,58 @@ export class FloatingPetController {
             <div class="backup-msg" data-role="custom-pet-msg"></div>
           </div>
 
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <div class="section-title" style="margin-bottom:0"><span>卡片净化</span></div>
+            <label class="toggle-row" data-only-platform="bilibili">
+              <span>顺手藏起推广卡片</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.hideAds ? 'checked' : ''} data-role="hide-ads" />
+            </label>
+            <label class="toggle-row" data-only-platform="bilibili">
+              <span>顺手藏起直播 / 番剧 / 课堂 / 游戏卡片</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.hideFloorCards ? 'checked' : ''} data-role="hide-floor" />
+            </label>
+            <label class="toggle-row" data-only-platform="bilibili">
+              <span>直接收走已藏卡片（无遮罩补位）</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.removeBlockedCards ? 'checked' : ''} data-role="remove-blocked" />
+            </label>
+            <label class="toggle-row" data-only-platform="bilibili">
+              <span>投喂时同步点 B 站「不感兴趣」</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.syncNativeDislike ? 'checked' : ''} data-role="sync-dislike" />
+            </label>
+            <label class="toggle-row" data-only-platform="bilibili">
+              <span>自动跳过恰饭片段（SponsorBlock）</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSponsorBlock ? 'checked' : ''} data-role="sponsor-block" />
+            </label>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <div class="section-title" style="margin-bottom:0"><span>听觉与话术守卫</span></div>
+            <label class="toggle-row">
+              <span>AI 合成音色声纹守卫（含 9 个预置）</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableVoiceprintGuard ? 'checked' : ''} data-role="voiceprint-guard" />
+            </label>
+            <label class="toggle-row">
+              <span>伪因果 / 鸡汤车轱辘话修辞规则</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSlopRhetoricGuard ? 'checked' : ''} data-role="slop-rhetoric-guard" />
+            </label>
+            <label class="toggle-row">
+              <span>音轨防洗脑守卫（鼓点 / 循环 / 滥用BGM）</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableAudioStyleGuard ? 'checked' : ''} data-role="audio-guard" />
+            </label>
+            <label class="toggle-row" data-only-platform="bilibili">
+              <span>悬停卡片静默试听预警</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableHoverAudioPreview ? 'checked' : ''} data-role="hover-audio" />
+            </label>
+            <label class="toggle-row">
+              <span>音频大模型 CLAP（风格泛化 · <span data-role="clap-status" style="color:var(--at-muted)">未开启</span>）</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableAudioClap ? 'checked' : ''} data-role="audio-clap" />
+            </label>
+            <label class="toggle-row">
+              <span>外显特征融合（软广话术 / 互动率 / 博主信号）</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSignalFusion ? 'checked' : ''} data-role="signal-fusion" />
+            </label>
+          </div>
+
           <div class="slider-box">
             <div class="section-title" style="margin-bottom:4px">
               <span>语义收纳灵敏度（越低越容易收进小窝）</span>
@@ -1627,21 +1668,6 @@ export class FloatingPetController {
             </div>
             <input type="range" min="0.45" max="0.90" step="0.01" value="${DEFAULT_FILTER_CONFIG.positiveMinSim}" data-role="pos-min" />
           </div>
-
-          <label class="toggle-row" data-only-platform="bilibili">
-            <span>投喂时同步点 B 站「不感兴趣」</span>
-            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.syncNativeDislike ? 'checked' : ''} data-role="sync-dislike" />
-          </label>
-
-          <label class="toggle-row">
-            <span>外显特征融合（软广话术 / 互动率 / 博主信号）</span>
-            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSignalFusion ? 'checked' : ''} data-role="signal-fusion" />
-          </label>
-
-          <label class="toggle-row" data-only-platform="bilibili">
-            <span>自动跳过恰饭片段（SponsorBlock）</span>
-            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSponsorBlock ? 'checked' : ''} data-role="sponsor-block" />
-          </label>
 
           <label class="toggle-row">
             <span>各平台独立记忆（关闭则跨平台 -0.04 柔和共享）</span>
@@ -1678,6 +1704,7 @@ export class FloatingPetController {
         <div class="pet-dock-actions">
           <button type="button" class="pet-dock-btn danger" data-role="pet-dock-block" title="采样 4 秒把这段配乐收进小窝，以后听到会捂耳提醒">🎵 收进小窝</button>
           <button type="button" class="pet-dock-btn accent" data-role="pet-dock-penalty" title="给这段高频配乐记一笔，温和提醒">🔖 记一笔</button>
+          <button type="button" class="pet-dock-btn danger" data-role="pet-dock-voice" title="采样 4.5 秒记住当前 AI 解说音色，以后听到直接提醒">记 AI 音色</button>
         </div>
       </div>
 
@@ -1886,6 +1913,83 @@ export class FloatingPetController {
     this.petDockPenaltyBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
       runBgmCapture('penalty');
+    });
+
+    const petDockVoiceBtn = shadow.querySelector<HTMLButtonElement>('[data-role="pet-dock-voice"]');
+    const voiceQuickBlockBtn = shadow.querySelector<HTMLButtonElement>('[data-role="voice-quick-block"]');
+    const voiceQuickPenaltyBtn = shadow.querySelector<HTMLButtonElement>('[data-role="voice-quick-penalty"]');
+    const voiceGuardInput = shadow.querySelector<HTMLInputElement>('[data-role="voiceprint-guard"]');
+    const slopRhetoricInput = shadow.querySelector<HTMLInputElement>('[data-role="slop-rhetoric-guard"]');
+    const voiceprintListEl = shadow.querySelector<HTMLElement>('[data-role="voiceprint-list"]');
+
+    voiceGuardInput?.addEventListener('change', () => {
+      this.options.onConfigPatch({ enableVoiceprintGuard: voiceGuardInput.checked }, false);
+    });
+    slopRhetoricInput?.addEventListener('change', () => {
+      this.options.onConfigPatch({ enableSlopRhetoricGuard: slopRhetoricInput.checked }, true);
+    });
+
+    const runVoiceCapture = (severity: 'block' | 'penalty', triggerBtn?: HTMLButtonElement | null) => {
+      if (!this.options.onCaptureVoiceprint) return;
+      const allBtns = [petDockVoiceBtn, voiceQuickBlockBtn, voiceQuickPenaltyBtn].filter(
+        (b): b is HTMLButtonElement => Boolean(b),
+      );
+      if (allBtns.some((b) => b.disabled)) return;
+      for (const b of allBtns) b.disabled = true;
+      const origLabel = triggerBtn?.textContent ?? '';
+      this.petQuickDockEl?.classList.add('busy');
+      if (triggerBtn) triggerBtn.textContent = '听声中 0%';
+      setBgmStatusMsg('正在采样当前 AI 人声 0%…', false);
+      void this.options
+        .onCaptureVoiceprint(severity, (pct) => {
+          if (triggerBtn) triggerBtn.textContent = `听声中 ${pct}%`;
+          setBgmStatusMsg(`正在采样当前 AI 人声 ${pct}%…`, false);
+        })
+        .then((res) => {
+          setBgmStatusMsg(res.message, !res.ok);
+          if (triggerBtn) triggerBtn.textContent = res.ok ? '✓ 已记音色' : '× 失败';
+          this.petQuickDockEl?.classList.add('flash');
+          window.setTimeout(() => {
+            this.petQuickDockEl?.classList.remove('flash');
+            if (triggerBtn && origLabel) triggerBtn.textContent = origLabel;
+          }, 2200);
+        })
+        .finally(() => {
+          this.petQuickDockEl?.classList.remove('busy');
+          for (const b of allBtns) b.disabled = false;
+        });
+    };
+
+    if (!this.options.onCaptureVoiceprint) {
+      if (petDockVoiceBtn) petDockVoiceBtn.style.display = 'none';
+      if (voiceQuickBlockBtn) voiceQuickBlockBtn.style.display = 'none';
+      if (voiceQuickPenaltyBtn) voiceQuickPenaltyBtn.style.display = 'none';
+    } else {
+      petDockVoiceBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        runVoiceCapture('block', petDockVoiceBtn);
+      });
+      voiceQuickBlockBtn?.addEventListener('click', () =>
+        runVoiceCapture('block', voiceQuickBlockBtn),
+      );
+      voiceQuickPenaltyBtn?.addEventListener('click', () =>
+        runVoiceCapture('penalty', voiceQuickPenaltyBtn),
+      );
+    }
+
+    voiceprintListEl?.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      const delId = target?.closest<HTMLElement>('[data-del-vp]')?.dataset.delVp;
+      if (delId && this.options.onRemoveVoiceprint) {
+        void this.options.onRemoveVoiceprint(delId);
+        return;
+      }
+      const btnEl = target?.closest<HTMLElement>('[data-set-vp]');
+      const vpId = btnEl?.dataset.setVp;
+      const next = btnEl?.dataset.vpNext as 'block' | 'penalty' | 'off' | undefined;
+      if (vpId && next && this.options.onSetVoiceprintSeverity) {
+        void this.options.onSetVoiceprintSeverity(vpId, next);
+      }
     });
 
     this.syncDislikeInput?.addEventListener('change', () => {
@@ -2824,6 +2928,92 @@ export class FloatingPetController {
         del.textContent = '×';
         chip.append(text, del);
         this.posListEl.appendChild(chip);
+      }
+    }
+
+    const voiceGuardEl = this.shadow?.querySelector<HTMLInputElement>('[data-role="voiceprint-guard"]');
+    if (voiceGuardEl) {
+      voiceGuardEl.checked = status.config.enableVoiceprintGuard ?? true;
+    }
+    const slopRhetoricEl = this.shadow?.querySelector<HTMLInputElement>(
+      '[data-role="slop-rhetoric-guard"]',
+    );
+    if (slopRhetoricEl) {
+      slopRhetoricEl.checked = status.config.enableSlopRhetoricGuard ?? true;
+    }
+    const voiceListEl = this.shadow?.querySelector<HTMLElement>('[data-role="voiceprint-list"]');
+    if (voiceListEl) {
+      voiceListEl.replaceChildren();
+      const vps = status.voiceprints ?? [];
+      for (const vp of vps) {
+        const row = document.createElement('div');
+        row.style.cssText =
+          'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px;border-radius:8px;border:1px solid var(--at-border);background:var(--at-surface-soft,rgba(0,0,0,0.02));font-size:11px;';
+        if (vp.severity === 'off') {
+          row.style.opacity = '0.58';
+        }
+
+        const labelEl = document.createElement('span');
+        const shortLabel = vp.label.replace(/^AI\s*(男声|女声)\s*·\s*/, '');
+        labelEl.textContent = vp.isPreset ? shortLabel : `${shortLabel}（自录）`;
+        labelEl.title = vp.label;
+        labelEl.style.cssText =
+          'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--at-text);';
+
+        const seg = document.createElement('div');
+        seg.style.cssText = 'display:inline-flex;align-items:center;gap:2px;flex-shrink:0;';
+
+        const modes: Array<{ key: 'penalty' | 'block' | 'off'; label: string; activeBg: string; activeColor: string; activeBorder: string }> = [
+          {
+            key: 'penalty',
+            label: '联合',
+            activeBg: 'rgba(251, 191, 36, 0.22)',
+            activeColor: '#b45309',
+            activeBorder: 'rgba(217, 119, 6, 0.55)',
+          },
+          {
+            key: 'block',
+            label: '强拦',
+            activeBg: 'rgba(244, 63, 94, 0.2)',
+            activeColor: '#be123c',
+            activeBorder: 'rgba(244, 63, 94, 0.55)',
+          },
+          {
+            key: 'off',
+            label: '关',
+            activeBg: 'rgba(148, 163, 184, 0.22)',
+            activeColor: 'var(--at-muted)',
+            activeBorder: 'rgba(148, 163, 184, 0.5)',
+          },
+        ];
+
+        for (const m of modes) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = m.label;
+          b.dataset.setVp = vp.id;
+          b.dataset.vpNext = m.key;
+          const isActive = vp.severity === m.key;
+          b.style.cssText = `padding:2px 6px;border-radius:5px;font-size:10px;line-height:1.2;cursor:pointer;border:1px solid ${
+            isActive ? m.activeBorder : 'transparent'
+          };background:${isActive ? m.activeBg : 'transparent'};color:${
+            isActive ? m.activeColor : 'var(--at-muted)'
+          };font-weight:${isActive ? '700' : '400'};`;
+          seg.appendChild(b);
+        }
+
+        if (!vp.isPreset) {
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'rule-del';
+          del.dataset.delVp = vp.id;
+          del.title = '删除自定义声纹';
+          del.textContent = '×';
+          seg.appendChild(del);
+        }
+
+        row.append(labelEl, seg);
+        voiceListEl.appendChild(row);
       }
     }
 

@@ -3,6 +3,7 @@ import type {
   DailyStatRecord,
   RuleRecord,
   VectorRecord,
+  VoiceprintRecord,
 } from '@/storage/db';
 import type { SyncSnapshot } from '@/storage/sync-codec';
 import type { SponsorSegment } from '@/engine/sponsorblock';
@@ -16,6 +17,7 @@ export interface PetDataBackup {
   rules: RuleRecord[];
   stats: DailyStatRecord[];
   bgmFingerprints?: BgmFingerprintRecord[];
+  voiceprints?: VoiceprintRecord[];
 }
 
 export type ExtensionMessage =
@@ -46,6 +48,17 @@ export type ExtensionMessage =
     }
   | { type: 'REMOVE_BGM_FINGERPRINT'; id: string }
   | { type: 'MATCH_BGM_FINGERPRINT'; embedding: number[]; pcmInt16?: number[] }
+  | {
+      type: 'ADD_VOICEPRINT';
+      label: string;
+      severity?: 'block' | 'penalty';
+      embedding: number[];
+      appendToId?: string;
+      sourceItemId?: string;
+    }
+  | { type: 'REMOVE_VOICEPRINT'; id: string }
+  | { type: 'SET_VOICEPRINT_SEVERITY'; id: string; severity: 'block' | 'penalty' | 'off' }
+  | { type: 'MATCH_VOICEPRINT'; windows: number[][]; title?: string; author?: string }
   | { type: 'GET_SPONSOR_SEGMENTS'; bvid: string }
   | { type: 'FETCH_MEDIA_RANGE'; url: string; maxBytes?: number };
 
@@ -54,6 +67,16 @@ export interface BgmFingerprintSummary {
   label: string;
   severity: 'block' | 'penalty';
   embedder: 'dsp' | 'clap';
+}
+
+export interface VoiceprintSummary {
+  id: string;
+  label: string;
+  severity: 'block' | 'penalty' | 'off';
+  embedder: 'dsp' | 'neural';
+  sampleCount: number;
+  isPreset?: boolean;
+  group?: string;
 }
 
 export interface RuleSummary {
@@ -134,6 +157,7 @@ export interface PetStatus {
   rules: RuleSummary[];
   positiveAnchors: AnchorSummary[];
   bgmFingerprints: BgmFingerprintSummary[];
+  voiceprints?: VoiceprintSummary[];
   memoryHealth?: MemoryHealthSummary;
   growth?: PetGrowthSummary;
   config: FilterConfig;
@@ -181,6 +205,19 @@ export type MatchBgmResponse = {
   label?: string;
   severity?: 'block' | 'penalty';
   id?: string;
+};
+
+export type MatchVoiceprintResponse = {
+  ok: boolean;
+  matched: boolean;
+  score: number;
+  matchedWindowCount?: number;
+  label?: string;
+  severity?: 'block' | 'penalty';
+  id?: string;
+  /** True when a 'penalty' voiceprint was escalated to block via pseudo-causal/slop rhetoric fusion. */
+  escalatedByRhetoric?: boolean;
+  rhetoricNotes?: string[];
 };
 
 export type SponsorSegmentsResponse = {

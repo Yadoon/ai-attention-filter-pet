@@ -31,6 +31,9 @@ const MEDIA_HOST_SUFFIXES = [
   'hdslb.com',
   'bilivideo.com',
   'bilivideo.cn',
+  'bilivideo.net',
+  'akamaized.net',
+  'szbdyd.com',
   'xiaohongshu.com',
   'xhscdn.com',
   'douyin.com',
@@ -132,6 +135,9 @@ const MUTATING_TYPES = new Set([
   'RESTORE_VECTOR_WEIGHT',
   'ADD_BGM_FINGERPRINT',
   'REMOVE_BGM_FINGERPRINT',
+  'ADD_VOICEPRINT',
+  'REMOVE_VOICEPRINT',
+  'SET_VOICEPRINT_SEVERITY',
   'IMPORT_DATA',
 ]);
 
@@ -362,6 +368,10 @@ export default defineBackground(() => {
       'ADD_BGM_FINGERPRINT',
       'REMOVE_BGM_FINGERPRINT',
       'MATCH_BGM_FINGERPRINT',
+      'ADD_VOICEPRINT',
+      'REMOVE_VOICEPRINT',
+      'SET_VOICEPRINT_SEVERITY',
+      'MATCH_VOICEPRINT',
     ]);
     if (!message || !validTypes.has(message.type)) return false;
 

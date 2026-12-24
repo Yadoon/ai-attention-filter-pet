@@ -396,6 +396,14 @@ export default defineContentScript({
         await sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id });
         refreshPetStatus();
       },
+      onSetVoiceprintSeverity: async (id, severity) => {
+        await sendMessage({ type: 'SET_VOICEPRINT_SEVERITY', id, severity });
+        refreshPetStatus();
+      },
+      onRemoveVoiceprint: async (id) => {
+        await sendMessage({ type: 'REMOVE_VOICEPRINT', id });
+        refreshPetStatus();
+      },
       onRequestRefreshStatus: refreshPetStatus,
       onExportData: () => sendMessage<ExportDataResponse>({ type: 'EXPORT_DATA' }),
       onImportData: async (data: PetDataBackup) => {

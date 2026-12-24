@@ -125,6 +125,7 @@ export async function evaluateBatch(
                 authorPositiveCount: item.author_id
                   ? ctx.authorPositiveCounts?.[item.author_id] ?? 0
                   : 0,
+                enableSlopRhetoricGuard: ctx.config.enableSlopRhetoricGuard ?? true,
               })
             : undefined;
           const decision = scoreAgainstAnchors(

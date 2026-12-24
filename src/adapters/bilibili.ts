@@ -14,6 +14,22 @@ const FEED_BTN_CLASS = 'afp-feed-btn';
 const MASK_CLASS = 'afp-card-mask';
 const DEBUG_BADGE_CLASS = 'afp-debug-badge';
 
+type MaskHitKind = 'semantic' | 'audio' | 'rule' | 'manual';
+
+const MASK_HIT_LABELS: Record<MaskHitKind, string> = {
+  semantic: '语义命中',
+  audio: '听觉命中',
+  rule: '规则命中',
+  manual: '手动投喂',
+};
+
+function resolveMaskHitKind(decision: FilterDecision, isAutoBlocked: boolean): MaskHitKind {
+  if (decision.layer === 'L3') return 'audio';
+  if (decision.layer === 'L2') return 'semantic';
+  if (decision.layer === 'L1' && isAutoBlocked) return 'rule';
+  return 'manual';
+}
+
 /**
  * WeakMap guarantees card metadata is garbage-collected automatically when
  * Bilibili's SPA unmounts virtualized cards.
@@ -173,7 +189,7 @@ export class BilibiliAdapter implements SiteAdapter {
       const bgmBtn = document.createElement('button');
       bgmBtn.type = 'button';
       bgmBtn.textContent = '🎵';
-      bgmBtn.title = `收录《${item.title.slice(0, 18)}》的 BGM 到音轨库`;
+      bgmBtn.title = `智能采音：自动识别《${item.title.slice(0, 14)}》是人声还是配乐并收入对应库`;
       Object.assign(bgmBtn.style, pillStyle, {
         borderColor: 'rgba(251, 191, 36, 0.55)',
         color: '#FDE68A',
@@ -197,7 +213,7 @@ export class BilibiliAdapter implements SiteAdapter {
               bgmBusy = false;
               bgmBtn.disabled = false;
               bgmBtn.textContent = '🎵';
-              bgmBtn.title = `收录《${item.title.slice(0, 18)}》的 BGM 到音轨库`;
+              bgmBtn.title = `智能采音：自动识别《${item.title.slice(0, 14)}》是人声还是配乐并收入对应库`;
             }, 2200);
           })
           .catch(() => {
@@ -292,7 +308,11 @@ export class BilibiliAdapter implements SiteAdapter {
       element.style.position = 'relative';
     }
 
-    const isAutoBlocked = decision.layer === 'L2' || decision.reason !== '你手动投喂给了宠物';
+    const isAutoBlocked =
+      decision.layer === 'L2' ||
+      decision.layer === 'L3' ||
+      decision.reason !== '你手动投喂给了宠物';
+    const hitKind = resolveMaskHitKind(decision, isAutoBlocked);
     const isCompact = element.offsetHeight > 0 && element.offsetHeight < 130;
     const skin = getActivePetSkin();
     const t = skin.uiTokens;
@@ -300,6 +320,7 @@ export class BilibiliAdapter implements SiteAdapter {
     // Preserve card outer box dimensions so Bilibili's grid layout never jumps.
     const mask = document.createElement('div');
     mask.className = MASK_CLASS;
+    const maskBorder = isAutoBlocked ? `1.5px solid ${t.border}` : `1px solid ${t.border}`;
     Object.assign(mask.style, {
       position: 'absolute',
       inset: '0',
@@ -310,12 +331,12 @@ export class BilibiliAdapter implements SiteAdapter {
       flexDirection: 'column',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: isCompact ? '3px' : '7px',
+      gap: isCompact ? '3px' : '6px',
       padding: isCompact ? '6px 8px' : '12px',
       textAlign: 'center',
       borderRadius: '10px',
       background: t.maskBg,
-      border: isAutoBlocked ? `1.5px solid ${t.border}` : `1px solid ${t.border}`,
+      border: maskBorder,
       backdropFilter: 'blur(8px)',
       color: t.text,
       fontSize: isCompact ? '11px' : '12px',
@@ -324,8 +345,8 @@ export class BilibiliAdapter implements SiteAdapter {
     const watermark = document.createElement('div');
     watermark.innerHTML = skin.synecdocheSvg;
     Object.assign(watermark.style, {
-      width: '28px',
-      height: '28px',
+      width: '26px',
+      height: '26px',
       borderRadius: '999px',
       background: t.accentSoft,
       color: t.accent,
@@ -365,23 +386,39 @@ export class BilibiliAdapter implements SiteAdapter {
       borderRadius: '7px',
     });
 
-    const reason = document.createElement('div');
-    reason.textContent = decision.reason ?? '命中过滤规则';
-    reason.title = `点击查看${skin.copy.receiptTitle}`;
-    Object.assign(reason.style, {
-      color: t.muted,
+    const reasonTag = document.createElement('button');
+    reasonTag.type = 'button';
+    reasonTag.dataset.afpHitKind = hitKind;
+    reasonTag.textContent = MASK_HIT_LABELS[hitKind];
+    reasonTag.title = `点击查看${skin.copy.receiptTitle}`;
+    Object.assign(reasonTag.style, {
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: isCompact ? '1px 7px' : '2px 9px',
+      borderRadius: '999px',
       fontSize: isCompact ? '10px' : '11px',
-      maxWidth: '100%',
-      whiteSpace: isCompact ? 'nowrap' : 'normal',
-      overflow: 'hidden',
-      textOverflow: 'ellipsis',
+      fontWeight: '600',
+      lineHeight: '1.4',
+      letterSpacing: '0.02em',
+      background: hitKind === 'manual' ? t.surface : t.accentSoft,
+      color: hitKind === 'manual' ? t.muted : t.accent,
+      border: `1px solid ${t.border}`,
       cursor: 'pointer',
-      textDecoration: `underline dotted ${t.muted}`,
+      transition: 'opacity 120ms ease, border-color 120ms ease',
     });
-    reason.addEventListener('click', (e) => {
+    reasonTag.addEventListener('mouseenter', () => {
+      reasonTag.style.opacity = '0.84';
+      reasonTag.style.borderColor = t.accent;
+    });
+    reasonTag.addEventListener('mouseleave', () => {
+      reasonTag.style.opacity = '1';
+      reasonTag.style.borderColor = t.border;
+    });
+    reasonTag.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      openDecisionInspector(reason, item, decision);
+      openDecisionInspector(reasonTag, item, decision);
     });
 
     const actions = document.createElement('div');
@@ -428,7 +465,7 @@ export class BilibiliAdapter implements SiteAdapter {
         watermark.style.display = 'none';
         label.style.display = 'none';
         itemPreview.style.display = 'none';
-        reason.style.display = 'none';
+        reasonTag.style.display = 'none';
         Object.assign(mask.style, {
           background: 'transparent',
           backdropFilter: 'none',
@@ -444,11 +481,11 @@ export class BilibiliAdapter implements SiteAdapter {
         watermark.style.display = isCompact ? 'none' : 'flex';
         label.style.display = isCompact ? 'none' : '';
         itemPreview.style.display = '-webkit-box';
-        reason.style.display = '';
+        reasonTag.style.display = 'inline-flex';
         Object.assign(mask.style, {
           background: t.maskBg,
           backdropFilter: 'blur(8px)',
-          border: isAutoBlocked ? `1.5px solid ${t.border}` : `1px solid ${t.border}`,
+          border: maskBorder,
           justifyContent: 'center',
           alignItems: 'center',
           padding: isCompact ? '6px 8px' : '12px',
@@ -473,7 +510,7 @@ export class BilibiliAdapter implements SiteAdapter {
     });
 
     actions.append(peekBtn, spitBtn);
-    mask.append(watermark, label, itemPreview, reason, actions);
+    mask.append(watermark, label, itemPreview, reasonTag, actions);
     element.appendChild(mask);
   }
 
