@@ -56,11 +56,82 @@ function ensureCardVisualStyles(): void {
       background: rgba(24, 21, 20, 0.84) !important;
     }
     .${LISTENING_CARD_CLASS} .afp-w1,
-    .${FEED_BTN_CLASS}.afp-capturing .afp-w1 { animation: afp-wave-1 0.85s ease-in-out infinite; }
+    .${FEED_BTN_CLASS}.afp-capturing .afp-w1,
+    .afp-playback-bar.afp-capturing .afp-w1 { animation: afp-wave-1 0.85s ease-in-out infinite; }
     .${LISTENING_CARD_CLASS} .afp-w2,
-    .${FEED_BTN_CLASS}.afp-capturing .afp-w2 { animation: afp-wave-2 0.72s ease-in-out infinite; }
+    .${FEED_BTN_CLASS}.afp-capturing .afp-w2,
+    .afp-playback-bar.afp-capturing .afp-w2 { animation: afp-wave-2 0.72s ease-in-out infinite; }
     .${LISTENING_CARD_CLASS} .afp-w3,
-    .${FEED_BTN_CLASS}.afp-capturing .afp-w3 { animation: afp-wave-3 0.95s ease-in-out infinite; }
+    .${FEED_BTN_CLASS}.afp-capturing .afp-w3,
+    .afp-playback-bar.afp-capturing .afp-w3 { animation: afp-wave-3 0.95s ease-in-out infinite; }
+    .afp-toolbar-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-right: 12px;
+      vertical-align: middle;
+    }
+    .afp-toolbar-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid #e3e5e7;
+      background: #f6f7f8;
+      color: #61666d;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1;
+      cursor: pointer;
+      transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+    }
+    .afp-toolbar-btn:hover {
+      border-color: var(--afp-skin-accent, #e06d88);
+      color: var(--afp-skin-accent, #e06d88);
+      background: #ffffff;
+    }
+    .afp-toolbar-actions.afp-capturing .afp-wave-btn {
+      border-color: var(--afp-skin-accent, #e06d88);
+      color: var(--afp-skin-accent, #e06d88);
+      background: #ffffff;
+    }
+    .afp-player-overlay {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      z-index: 65;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease;
+    }
+    :fullscreen .afp-player-overlay,
+    :-webkit-full-screen .afp-player-overlay,
+    .bpx-player-container[data-screen="full"] .afp-player-overlay,
+    .bpx-player-container[data-screen="web"] .afp-player-overlay,
+    .bpx-state-full .afp-player-overlay,
+    .bpx-state-web .afp-player-overlay {
+      display: inline-flex;
+    }
+    :fullscreen .bpx-player-container:not(.bpx-state-no-cursor) .afp-player-overlay,
+    :-webkit-full-screen .bpx-player-container:not(.bpx-state-no-cursor) .afp-player-overlay,
+    .bpx-player-container[data-screen="full"]:not(.bpx-state-no-cursor) .afp-player-overlay,
+    .bpx-player-container[data-screen="web"]:not(.bpx-state-no-cursor) .afp-player-overlay,
+    .afp-player-overlay:hover,
+    .afp-player-overlay.afp-capturing {
+      opacity: 0.92;
+      pointer-events: auto;
+    }
+    .afp-player-overlay.afp-capturing .afp-wave-btn {
+      border-color: var(--afp-skin-accent, #e06d88) !important;
+      color: var(--afp-skin-accent, #e06d88) !important;
+      background: rgba(24, 21, 20, 0.86) !important;
+    }
   `;
   document.head.appendChild(style);
 }
@@ -312,6 +383,173 @@ export class BilibiliAdapter implements SiteAdapter {
     } else {
       element.classList.remove(LISTENING_CARD_CLASS);
     }
+  }
+
+  /**
+   * Mount playback-page quick actions in two places:
+   * 1. Persistent buttons in the video toolbar row (next to Like/Coin/Fav).
+   * 2. Translucent top-right overlay inside the player, revealed only in
+   *    fullscreen / web-fullscreen when the user moves the pointer.
+   */
+  attachPlaybackControls(
+    bvid: string,
+    actions: {
+      onCaptureAudio: () => Promise<{ ok: boolean; message: string }>;
+      onFeedCurrent: () => Promise<boolean>;
+    },
+  ): void {
+    ensureCardVisualStyles();
+    const accent = getActivePetSkin().uiTokens.accent;
+
+    const buildGroup = (variant: 'toolbar' | 'overlay'): HTMLDivElement => {
+      const group = document.createElement('div');
+      group.className =
+        variant === 'toolbar'
+          ? 'afp-playback-bar afp-toolbar-actions'
+          : 'afp-playback-bar afp-player-overlay';
+      group.dataset.afpBvid = bvid;
+      group.style.setProperty('--afp-skin-accent', accent);
+
+      const overlayPillStyle: Partial<CSSStyleDeclaration> = {
+        height: '28px',
+        padding: '0 10px',
+        fontSize: '12px',
+        lineHeight: '28px',
+        borderRadius: '999px',
+        border: '1px solid rgba(255,255,255,0.26)',
+        background: 'rgba(24, 21, 20, 0.72)',
+        color: '#FAF6F0',
+        cursor: 'pointer',
+        backdropFilter: 'blur(6px)',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: '4px',
+        transition: 'border-color 140ms ease, color 140ms ease, background 140ms ease',
+      };
+
+      // 1. Waveform audio capture button
+      let audioBusy = false;
+      const waveBtn = document.createElement('button');
+      waveBtn.type = 'button';
+      waveBtn.className =
+        variant === 'toolbar' ? 'afp-toolbar-btn afp-wave-btn' : 'afp-wave-btn';
+      waveBtn.innerHTML =
+        variant === 'toolbar' ? `${WAVEFORM_SVG}<span>听声</span>` : WAVEFORM_SVG;
+      waveBtn.title = '智能采音：自动识别当前视频是人声还是配乐并收入对应库';
+      if (variant === 'overlay') {
+        Object.assign(waveBtn.style, overlayPillStyle, { width: '28px', padding: '0' });
+      }
+      waveBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (audioBusy) return;
+        audioBusy = true;
+        waveBtn.disabled = true;
+        group.style.setProperty('--afp-skin-accent', getActivePetSkin().uiTokens.accent);
+        group.classList.add('afp-capturing');
+        void actions
+          .onCaptureAudio()
+          .then((res) => {
+            group.classList.remove('afp-capturing');
+            waveBtn.textContent = res.ok
+              ? variant === 'toolbar'
+                ? '✓ 已收录'
+                : '✓'
+              : variant === 'toolbar'
+                ? '× 失败'
+                : '×';
+            waveBtn.title = res.message;
+            window.setTimeout(() => {
+              audioBusy = false;
+              waveBtn.disabled = false;
+              waveBtn.innerHTML =
+                variant === 'toolbar' ? `${WAVEFORM_SVG}<span>听声</span>` : WAVEFORM_SVG;
+              waveBtn.title = '智能采音：自动识别当前视频是人声还是配乐并收入对应库';
+            }, 2200);
+          })
+          .catch(() => {
+            group.classList.remove('afp-capturing');
+            audioBusy = false;
+            waveBtn.disabled = false;
+            waveBtn.innerHTML =
+              variant === 'toolbar' ? `${WAVEFORM_SVG}<span>听声</span>` : WAVEFORM_SVG;
+          });
+      });
+
+      // 2. Paw feed button
+      let feedBusy = false;
+      const feedBtn = document.createElement('button');
+      feedBtn.type = 'button';
+      feedBtn.className = variant === 'toolbar' ? 'afp-toolbar-btn' : '';
+      feedBtn.innerHTML = `${CHUBBY_PAW_SVG}<span>投喂</span>`;
+      feedBtn.title = '投喂给宠物：以后减少推荐这类内容';
+      if (variant === 'overlay') {
+        Object.assign(feedBtn.style, overlayPillStyle);
+      }
+      feedBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (feedBusy) return;
+        feedBusy = true;
+        feedBtn.disabled = true;
+        void actions
+          .onFeedCurrent()
+          .then((ok) => {
+            feedBtn.textContent = ok ? '✓ 已投喂' : '× 失败';
+            window.setTimeout(() => {
+              feedBusy = false;
+              feedBtn.disabled = false;
+              feedBtn.innerHTML = `${CHUBBY_PAW_SVG}<span>投喂</span>`;
+            }, 2200);
+          })
+          .catch(() => {
+            feedBusy = false;
+            feedBtn.disabled = false;
+            feedBtn.innerHTML = `${CHUBBY_PAW_SVG}<span>投喂</span>`;
+          });
+      });
+
+      group.append(waveBtn, feedBtn);
+      return group;
+    };
+
+    // Mount 1: Video toolbar below the player
+    const toolbarRight = document.querySelector<HTMLElement>(
+      '.video-toolbar-right, #arc_toolbar_report .video-toolbar-right',
+    );
+    if (toolbarRight) {
+      const existingToolbar = toolbarRight.querySelector<HTMLElement>('.afp-toolbar-actions');
+      if (existingToolbar && existingToolbar.dataset.afpBvid !== bvid) {
+        existingToolbar.remove();
+      }
+      if (!toolbarRight.querySelector('.afp-toolbar-actions')) {
+        toolbarRight.prepend(buildGroup('toolbar'));
+      }
+    }
+
+    // Mount 2: Fullscreen / web-fullscreen player top-right overlay
+    const playerArea = document.querySelector<HTMLElement>(
+      '.bpx-player-video-area, .bpx-player-container',
+    );
+    if (playerArea) {
+      if (window.getComputedStyle(playerArea).position === 'static') {
+        playerArea.style.position = 'relative';
+      }
+      const existingOverlay = playerArea.querySelector<HTMLElement>('.afp-player-overlay');
+      if (existingOverlay && existingOverlay.dataset.afpBvid !== bvid) {
+        existingOverlay.remove();
+      }
+      if (!playerArea.querySelector('.afp-player-overlay')) {
+        playerArea.appendChild(buildGroup('overlay'));
+      }
+    }
+  }
+
+  removePlaybackControls(): void {
+    document
+      .querySelectorAll('.afp-toolbar-actions, .afp-player-overlay')
+      .forEach((el) => el.remove());
   }
 
   private getCollapseTarget(element: HTMLElement): HTMLElement {
