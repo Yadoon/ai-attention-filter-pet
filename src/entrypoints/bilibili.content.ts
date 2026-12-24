@@ -1400,6 +1400,7 @@ export default defineContentScript({
     const runAutoVoiceQueue = async () => {
       if (autoVoiceRunning) return;
       autoVoiceRunning = true;
+      let queueEngagedListening = false;
       try {
         while (autoVoiceQueue.length > 0) {
           if (Date.now() < autoVoiceCooldownUntil) {
@@ -1438,7 +1439,8 @@ export default defineContentScript({
           }
           // Show pure-visual listening indicator (animated waveform + skin-tinted breathing ring)
           // directly on the card without covering thumbnails with text badges.
-          pet.setListening(true);
+          queueEngagedListening = true;
+          pet.setListening(true, binding.item.title);
           adapter.setCardListening(binding.element, true);
           try {
 
@@ -1556,7 +1558,6 @@ export default defineContentScript({
             console.log('[AFP AutoVoice]', bvid, '→ 异常', err);
           } finally {
             adapter.setCardListening(binding.element, false);
-            pet.setListening(false);
           }
           // Gentle pacing (1.1s between cards) to stay safely under Bilibili rate limits.
           if (autoVoiceQueue.length > 0) {
@@ -1565,6 +1566,9 @@ export default defineContentScript({
         }
       } finally {
         autoVoiceRunning = false;
+        if (queueEngagedListening) {
+          pet.setListening(false);
+        }
       }
     };
 
@@ -1735,7 +1739,9 @@ export default defineContentScript({
       if (hoverAbort) {
         hoverAbort.abort();
         hoverAbort = null;
-        pet.setListening(false);
+        if (!autoVoiceRunning) {
+          pet.setListening(false);
+        }
       }
     });
 

@@ -3557,9 +3557,8 @@ export class FloatingPetController {
   ): void {
     if (!this.petBtnEl || !this.shadow) return;
     this.lastInteractAt = Date.now();
-    this.todayEaten += count;
-    if (this.counterEl) this.counterEl.textContent = String(this.todayEaten);
-    if (this.statEatenEl) this.statEatenEl.textContent = String(this.todayEaten);
+    // Do not optimistically mutate `todayEaten` here; IndexedDB `status.todayEaten`
+    // via `syncStatus()` is the single source of truth so counts never jump and snap back.
 
     // Only update persistent copy-ability morph when the user MANUALLY feeds a card
     // that matches a recognizable zone/topic (never flicker on automatic background filtering).
@@ -3707,20 +3706,23 @@ export class FloatingPetController {
         window.clearTimeout(this.animTimer);
         this.animTimer = null;
       }
+      const alreadyListening = this.currentMood === 'listening';
       this.listeningTitle = title?.trim() || null;
-      this.currentMood = 'listening';
-      this.petBtnEl.classList.remove('eating', 'spitting', 'disgusted', 'sleeping', 'curious', 'turn');
-      this.petBtnEl.classList.add('listening');
-      this.petQuickDockEl?.classList.add('is-listening');
-      this.replaceSvg('listening');
+      if (!alreadyListening) {
+        this.currentMood = 'listening';
+        this.petBtnEl.classList.remove('eating', 'spitting', 'disgusted', 'sleeping', 'curious', 'turn');
+        this.petBtnEl.classList.add('listening');
+        this.petQuickDockEl?.classList.add('is-listening');
+        this.replaceSvg('listening');
+      }
       this.refreshDockTargetLabel();
-      // Safety watchdog so the owl can never get stuck in "偷听中" if a capture hangs.
+      // Safety watchdog so the pet can never get stuck in "偷听中" if a capture hangs.
       this.listeningWatchdog = window.setTimeout(() => {
         this.listeningWatchdog = null;
         if (this.currentMood === 'listening') {
           this.setListening(false);
         }
-      }, 8500);
+      }, 12_000);
     } else if (this.currentMood === 'listening') {
       this.listeningTitle = null;
       this.currentMood = 'idle';
