@@ -24,6 +24,7 @@ import {
   type CustomPetSkinRecord,
   type PetMood,
   type PetMotionStyle,
+  type PetPoseSet,
   type PetSkin,
   type PetSkinId,
 } from '@/ui/pet-skins';
@@ -1502,6 +1503,7 @@ export class FloatingPetController {
   private customPetExportBtn: HTMLButtonElement | null = null;
   private customPetMsgEl: HTMLDivElement | null = null;
   private pendingCustomImageUrl = '';
+  private pendingCustomPoses: Partial<PetPoseSet> | undefined = undefined;
   private rulesListEl: HTMLDivElement | null = null;
   private posSectionEl: HTMLDivElement | null = null;
   private posListEl: HTMLDivElement | null = null;
@@ -1767,9 +1769,9 @@ export class FloatingPetController {
               ${skinButtonsHtml}
             </div>
             <div class="custom-pet-bar">
-              <button type="button" class="backup-btn" style="flex:1" data-role="custom-pet-pick">+ 导入我的宠物（PNG / JSON）</button>
+              <button type="button" class="backup-btn" style="flex:1" data-role="custom-pet-pick">+ 导入宠物（多图 / GIF / JSON）</button>
               <button type="button" class="backup-btn" style="display:none" data-role="custom-pet-export">导出主题包</button>
-              <input type="file" accept="image/png,image/webp,image/jpeg,application/json,.json" style="display:none" data-role="custom-pet-file" />
+              <input type="file" multiple accept="image/png,image/webp,image/gif,image/jpeg,application/json,.json" style="display:none" data-role="custom-pet-file" />
             </div>
             <div class="custom-pet-editor" data-role="custom-pet-editor">
               <div class="custom-pet-row">
@@ -2385,15 +2387,16 @@ export class FloatingPetController {
     });
 
     this.customPetFileInput?.addEventListener('change', () => {
-      const file = this.customPetFileInput?.files?.[0];
-      if (!file) return;
-      void this.handleCustomPetFileSelected(file).finally(() => {
+      const files = Array.from(this.customPetFileInput?.files ?? []);
+      if (files.length === 0) return;
+      void this.handleCustomPetFilesSelected(files).finally(() => {
         if (this.customPetFileInput) this.customPetFileInput.value = '';
       });
     });
 
     customCancelBtn?.addEventListener('click', () => {
       this.pendingCustomImageUrl = '';
+      this.pendingCustomPoses = undefined;
       this.customPetEditorEl?.classList.remove('open');
       if (this.customPetMsgEl) this.customPetMsgEl.textContent = '';
     });
@@ -2405,20 +2408,27 @@ export class FloatingPetController {
         (this.customPetPaletteSelect?.value as CustomPalettePresetId | undefined) ?? 'warm-paper';
       const motionStyle =
         (this.customPetMotionSelect?.value as PetMotionStyle | undefined) ?? 'bouncy';
+      const poses = this.pendingCustomPoses;
+      const poseCount = poses ? Object.values(poses).filter(Boolean).length : 1;
       const record: CustomPetSkinRecord = {
         id: `custom:${Date.now()}`,
         name,
         palette,
         motionStyle,
         imageDataUrl: this.pendingCustomImageUrl,
+        poses,
         createdAt: Date.now(),
       };
       this.pendingCustomImageUrl = '';
+      this.pendingCustomPoses = undefined;
       this.customPetEditorEl?.classList.remove('open');
       void this.options.onSaveCustomSkin(record).then(() => {
         if (this.customPetMsgEl) {
           this.customPetMsgEl.classList.remove('error');
-          this.customPetMsgEl.textContent = `已导入并切换到「${name}」`;
+          this.customPetMsgEl.textContent =
+            poseCount > 1
+              ? `已导入并切换到「${name}」（${poseCount} 动作）`
+              : `已导入并切换到「${name}」`;
         }
       });
     });
@@ -2428,11 +2438,12 @@ export class FloatingPetController {
       const rec = getCustomPetSkinRecords().find((r) => r.id === this.activeSkin.id);
       if (!rec) return;
       const payload = {
-        schema: 'at-pet-theme-pack/v1',
+        schema: 'at-pet-theme-pack/v2',
         name: rec.name,
         palette: rec.palette,
         motionStyle: rec.motionStyle,
         imageDataUrl: rec.imageDataUrl,
+        ...(rec.poses ? { poses: rec.poses } : {}),
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -2747,20 +2758,46 @@ export class FloatingPetController {
     }, durationMs);
   }
 
-  private async handleCustomPetFileSelected(file: File): Promise<void> {
+  private async handleCustomPetFilesSelected(files: File[]): Promise<void> {
     if (this.customPetMsgEl) {
       this.customPetMsgEl.classList.remove('error');
       this.customPetMsgEl.textContent = '';
     }
-    if (file.name.toLowerCase().endsWith('.json') || file.type === 'application/json') {
+    const first = files[0];
+    if (!first) return;
+
+    if (
+      files.length === 1 &&
+      (first.name.toLowerCase().endsWith('.json') || first.type === 'application/json')
+    ) {
       try {
-        const text = await file.text();
+        const text = await first.text();
         const parsed = JSON.parse(text) as Partial<CustomPetSkinRecord> & { schema?: string };
-        if (
-          typeof parsed.imageDataUrl !== 'string' ||
-          !parsed.imageDataUrl.startsWith('data:image/')
-        ) {
-          throw new Error('JSON 中缺少有效的宠物图片数据');
+        const cleanPoses: Partial<PetPoseSet> = {};
+        if (parsed.poses && typeof parsed.poses === 'object') {
+          const slots: Array<keyof PetPoseSet> = [
+            'idle',
+            'curious',
+            'happy',
+            'turn',
+            'listening',
+            'disgusted',
+            'sleeping',
+          ];
+          for (const slot of slots) {
+            const val = parsed.poses[slot];
+            if (typeof val === 'string' && val.startsWith('data:image/')) {
+              cleanPoses[slot] = val;
+            }
+          }
+        }
+        const idleUrl =
+          cleanPoses.idle ||
+          (typeof parsed.imageDataUrl === 'string' && parsed.imageDataUrl.startsWith('data:image/')
+            ? parsed.imageDataUrl
+            : '');
+        if (!idleUrl) {
+          throw new Error('JSON 中缺少有效的宠物图片数据（imageDataUrl 或 poses.idle）');
         }
         const palette: CustomPalettePresetId =
           parsed.palette && parsed.palette in CUSTOM_PALETTE_PRESETS
@@ -2770,18 +2807,23 @@ export class FloatingPetController {
           parsed.motionStyle === 'floaty' || parsed.motionStyle === 'calm'
             ? parsed.motionStyle
             : 'bouncy';
-        const name = (parsed.name ?? file.name.replace(/\.json$/i, '')).trim().slice(0, 12) || '自制宠物';
+        const name = (parsed.name ?? first.name.replace(/\.json$/i, '')).trim().slice(0, 12) || '自制宠物';
+        const poseKeys = Object.keys(cleanPoses);
         const record: CustomPetSkinRecord = {
           id: `custom:${Date.now()}`,
           name,
           palette,
           motionStyle,
-          imageDataUrl: parsed.imageDataUrl,
+          imageDataUrl: idleUrl,
+          poses: poseKeys.length > 0 ? { ...cleanPoses, idle: idleUrl } : undefined,
           createdAt: Date.now(),
         };
         await this.options.onSaveCustomSkin(record);
         if (this.customPetMsgEl) {
-          this.customPetMsgEl.textContent = `已导入主题包「${name}」`;
+          this.customPetMsgEl.textContent =
+            poseKeys.length > 1
+              ? `已导入主题包「${name}」（${poseKeys.length} 动作）`
+              : `已导入主题包「${name}」`;
         }
       } catch (err) {
         if (this.customPetMsgEl) {
@@ -2794,19 +2836,77 @@ export class FloatingPetController {
     }
 
     try {
-      const dataUrl = await this.resizeImageTo256Png(file);
-      this.pendingCustomImageUrl = dataUrl;
-      if (this.customPetPreviewEl) this.customPetPreviewEl.src = dataUrl;
+      const inferPoseSlot = (filename: string): keyof PetPoseSet | null => {
+        const lower = filename.toLowerCase();
+        if (/(sleep|nap|zzz|rest|睡|打盹)/.test(lower)) return 'sleeping';
+        if (/(disgust|angry|mad|cover|ear|no|嫌|捂耳|气)/.test(lower)) return 'disgusted';
+        if (/(listen|music|dj|hear|听|歌)/.test(lower)) return 'listening';
+        if (/(happy|joy|cheer|eat|laugh|喜|开心|笑|吃)/.test(lower)) return 'happy';
+        if (/(curious|think|tilt|wonder|好奇|歪头|问)/.test(lower)) return 'curious';
+        if (/(turn|patrol|walk|巡)/.test(lower)) return 'turn';
+        if (/(idle|base|stand|default|待机|默认)/.test(lower)) return 'idle';
+        return null;
+      };
+
+      const encoded: Array<{ name: string; url: string }> = [];
+      for (const f of files.slice(0, 8)) {
+        const url = await this.readOrResizeCustomSprite(f);
+        encoded.push({ name: f.name, url });
+      }
+
+      if (encoded.length === 1) {
+        this.pendingCustomImageUrl = encoded[0].url;
+        this.pendingCustomPoses = undefined;
+      } else {
+        const poses: Partial<PetPoseSet> = {};
+        for (const item of encoded) {
+          const slot = inferPoseSlot(item.name);
+          if (slot && !poses[slot]) {
+            poses[slot] = item.url;
+          }
+        }
+        const idleUrl = poses.idle ?? encoded[0].url;
+        poses.idle = idleUrl;
+        this.pendingCustomImageUrl = idleUrl;
+        this.pendingCustomPoses = poses;
+        if (this.customPetMsgEl) {
+          const matched = Object.keys(poses).length;
+          this.customPetMsgEl.textContent = `已按文件名识别 ${matched} 个动作姿态，起个名字即可保存`;
+        }
+      }
+
+      if (this.customPetPreviewEl) this.customPetPreviewEl.src = this.pendingCustomImageUrl;
       if (this.customPetNameInput) {
-        this.customPetNameInput.value = file.name.replace(/\.[^.]+$/, '').slice(0, 10) || '我的宠物';
+        const baseName = first.name
+          .replace(/\.[^.]+$/, '')
+          .replace(/[-_](idle|base|happy|curious|listening|disgusted|sleeping|turn)$/i, '')
+          .slice(0, 10);
+        this.customPetNameInput.value = baseName || '我的宠物';
       }
       this.customPetEditorEl?.classList.add('open');
     } catch {
       if (this.customPetMsgEl) {
         this.customPetMsgEl.classList.add('error');
-        this.customPetMsgEl.textContent = '图片读取失败，请选 PNG / WebP / JPG 图片';
+        this.customPetMsgEl.textContent = '图片读取失败，请选 PNG / WebP / GIF / JPG 图片';
       }
     }
+  }
+
+  private readOrResizeCustomSprite(file: File): Promise<string> {
+    const lower = file.name.toLowerCase();
+    // Preserve animated GIF / WebP directly without flattening frames onto a static canvas.
+    const preserveAnimation =
+      (file.type === 'image/gif' || lower.endsWith('.gif') || file.type === 'image/webp' || lower.endsWith('.webp')) &&
+      file.size <= 1_800_000;
+    if (preserveAnimation) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('read failed'));
+        reader.onload = () => resolve(String(reader.result));
+        reader.readAsDataURL(file);
+      });
+    }
+    return this.resizeImageTo256Png(file);
   }
 
   private resizeImageTo256Png(file: File): Promise<string> {
