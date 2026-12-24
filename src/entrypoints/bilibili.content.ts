@@ -33,7 +33,7 @@ import {
 
 const HOOK_SOURCE = 'afp-bilibili-hook';
 const CUSTOM_SKINS_STORAGE_KEY = 'afp_custom_skins_v1';
-const UNDO_TOAST_MS = 4000;
+const UNDO_TOAST_MS = 5000;
 
 async function sendMessage<T>(msg: ExtensionMessage): Promise<T> {
   if (!browser?.runtime?.sendMessage) {
@@ -45,7 +45,7 @@ async function sendMessage<T>(msg: ExtensionMessage): Promise<T> {
 function showUndoToast(
   message: string,
   onUndo: () => void,
-  extraAction?: { label: string; onClick: () => void },
+  extraAction?: { label: string; onClick: () => void; tone?: 'danger' | 'neutral' },
 ): void {
   const existing = document.getElementById('afp-undo-toast');
   if (existing) existing.remove();
@@ -96,12 +96,17 @@ function showUndoToast(
     const extraBtn = document.createElement('button');
     extraBtn.type = 'button';
     extraBtn.textContent = extraAction.label;
+    const isNeutral = extraAction.tone === 'neutral';
     Object.assign(extraBtn.style, {
       padding: '3px 8px',
       borderRadius: '6px',
-      border: '1px solid rgba(255,255,255,0.2)',
-      background: 'rgba(239, 68, 68, 0.2)',
-      color: '#fca5a5',
+      border: isNeutral
+        ? '1px solid rgba(255,255,255,0.22)'
+        : '1px solid rgba(255,255,255,0.2)',
+      background: isNeutral
+        ? 'rgba(255, 255, 255, 0.12)'
+        : 'rgba(239, 68, 68, 0.2)',
+      color: isNeutral ? '#e5e7eb' : '#fca5a5',
       cursor: 'pointer',
     });
     extraBtn.addEventListener('click', () => {
@@ -112,7 +117,9 @@ function showUndoToast(
   }
 
   document.body.appendChild(toast);
-  window.setTimeout(() => toast.remove(), UNDO_TOAST_MS);
+  window.setTimeout(() => {
+    if (toast.isConnected) toast.remove();
+  }, UNDO_TOAST_MS);
 }
 
 function showVoiceAlertToast(message: string): void {
@@ -684,40 +691,67 @@ export default defineContentScript({
             return { ok: false, message: msg };
           }
           const label = (bgmTitle || item.title).trim().slice(0, 14) || item.item_id;
+          const vpLabel = item.author_name
+            ? `AI音色·${item.author_name.slice(0, 8)}`
+            : `AI音色·${label.slice(0, 8)}`;
+          const vpCentroid =
+            sample.voiceWindows && sample.voiceWindows.length > 0
+              ? computeVoiceprintCentroid(sample.voiceWindows.map((w) => new Float32Array(w)))
+              : null;
+
           // Auto-route between AI Voiceprint bank (pure speech) and BGM bank (music/beat).
-          if (
-            sample.style.isLikelySpeechOnly &&
-            sample.voiceWindows &&
-            sample.voiceWindows.length > 0
-          ) {
-            const centroid = computeVoiceprintCentroid(
-              sample.voiceWindows.map((w) => new Float32Array(w)),
-            );
-            if (centroid) {
-              const vpLabel = item.author_name
-                ? `AI音色·${item.author_name.slice(0, 8)}`
-                : `AI音色·${label.slice(0, 8)}`;
-              const addVpRes = await sendMessage<{ ok?: boolean; id?: string }>({
-                type: 'ADD_VOICEPRINT',
-                label: vpLabel,
-                severity: 'block',
-                embedding: Array.from(centroid),
-                sourceItemId: item.item_id,
-              });
-              pet.triggerBgmDisgust();
-              pet.setAudioDiagnostic(`识别为人声口播，已收录「${vpLabel}」到 AI 音色库`, true);
-              if (addVpRes?.id) {
-                const addedId = addVpRes.id;
-                showUndoToast(`识别为人声口播，已收入 AI 音色库「${vpLabel}」`, () => {
-                  void sendMessage({ type: 'REMOVE_VOICEPRINT', id: addedId }).then(() =>
+          if (sample.style.isLikelySpeechOnly && vpCentroid) {
+            const addVpRes = await sendMessage<{ ok?: boolean; id?: string }>({
+              type: 'ADD_VOICEPRINT',
+              label: vpLabel,
+              severity: 'block',
+              embedding: Array.from(vpCentroid),
+              sourceItemId: item.item_id,
+            });
+            pet.triggerBgmDisgust();
+            pet.setAudioDiagnostic(`识别为人声口播，已收录「${vpLabel}」到 AI 音色库`, true);
+            if (addVpRes?.id) {
+              const addedVpId = addVpRes.id;
+              showUndoToast(
+                `识别为人声，已收入 AI 音色库「${vpLabel}」`,
+                () => {
+                  void sendMessage({ type: 'REMOVE_VOICEPRINT', id: addedVpId }).then(() =>
                     refreshPetStatus(),
                   );
-                });
-              }
-              refreshPetStatus();
-              return { ok: true, message: `已识别为人声，收入 AI 音色库「${vpLabel}」` };
+                },
+                {
+                  label: '改存为配乐',
+                  tone: 'neutral',
+                  onClick: () => {
+                    void (async () => {
+                      await sendMessage({ type: 'REMOVE_VOICEPRINT', id: addedVpId });
+                      const switched = await sendMessage<{ ok?: boolean; id?: string }>({
+                        type: 'ADD_BGM_FINGERPRINT',
+                        label,
+                        severity: 'block',
+                        embedding: Array.from(sample.fingerprint),
+                        pcmInt16: sample.pcmInt16,
+                        sourceItemId: item.item_id,
+                      });
+                      pet.setAudioDiagnostic(`已改存《${label}》到配乐集`, true);
+                      refreshPetStatus();
+                      if (switched?.id) {
+                        const bgmId = switched.id;
+                        showUndoToast(`已改存至配乐集《${label}》`, () => {
+                          void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: bgmId }).then(
+                            () => refreshPetStatus(),
+                          );
+                        });
+                      }
+                    })();
+                  },
+                },
+              );
             }
+            refreshPetStatus();
+            return { ok: true, message: `已识别为人声，收入 AI 音色库「${vpLabel}」` };
           }
+
           const addBgmRes = await sendMessage<{ ok?: boolean; id?: string }>({
             type: 'ADD_BGM_FINGERPRINT',
             label,
@@ -729,12 +763,43 @@ export default defineContentScript({
           pet.triggerBgmDisgust();
           pet.setAudioDiagnostic(`识别为背景配乐，已收录《${label}》到配乐集`, true);
           if (addBgmRes?.id) {
-            const addedId = addBgmRes.id;
-            showUndoToast(`识别为背景配乐，已收入配乐集《${label}》`, () => {
-              void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: addedId }).then(() =>
-                refreshPetStatus(),
-              );
-            });
+            const addedBgmId = addBgmRes.id;
+            showUndoToast(
+              `识别为配乐，已收入配乐集《${label}》`,
+              () => {
+                void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: addedBgmId }).then(() =>
+                  refreshPetStatus(),
+                );
+              },
+              vpCentroid
+                ? {
+                    label: '改存为音色',
+                    tone: 'neutral',
+                    onClick: () => {
+                      void (async () => {
+                        await sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: addedBgmId });
+                        const switched = await sendMessage<{ ok?: boolean; id?: string }>({
+                          type: 'ADD_VOICEPRINT',
+                          label: vpLabel,
+                          severity: 'block',
+                          embedding: Array.from(vpCentroid),
+                          sourceItemId: item.item_id,
+                        });
+                        pet.setAudioDiagnostic(`已改存「${vpLabel}」到 AI 音色库`, true);
+                        refreshPetStatus();
+                        if (switched?.id) {
+                          const vpId = switched.id;
+                          showUndoToast(`已改存至 AI 音色库「${vpLabel}」`, () => {
+                            void sendMessage({ type: 'REMOVE_VOICEPRINT', id: vpId }).then(() =>
+                              refreshPetStatus(),
+                            );
+                          });
+                        }
+                      })();
+                    },
+                  }
+                : undefined,
+            );
           }
           refreshPetStatus();
           return { ok: true, message: `已识别为配乐，收入配乐集《${label}》` };
