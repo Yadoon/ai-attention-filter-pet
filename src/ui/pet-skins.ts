@@ -14,6 +14,8 @@ export interface PetPoseSet {
   curious?: string;
   happy?: string;
   turn?: string;
+  listening?: string;
+  disgusted?: string;
   sleeping?: string;
 }
 
@@ -195,14 +197,20 @@ function getAssetUrl(path: string): string {
 
 function resolvePosePath(assetOrPoses: string | PetPoseSet, mood: PetMood): string {
   if (typeof assetOrPoses === 'string') return assetOrPoses;
-  if (mood === 'curious' || mood === 'listening') {
+  if (mood === 'listening') {
+    return assetOrPoses.listening ?? assetOrPoses.curious ?? assetOrPoses.idle;
+  }
+  if (mood === 'disgusted') {
+    return assetOrPoses.disgusted ?? assetOrPoses.idle;
+  }
+  if (mood === 'curious') {
     return assetOrPoses.curious ?? assetOrPoses.idle;
   }
   if (mood === 'happy' || mood === 'eating') {
     return assetOrPoses.happy ?? assetOrPoses.idle;
   }
   if (mood === 'turn' || mood === 'spitting') {
-    return assetOrPoses.turn ?? assetOrPoses.idle;
+    return assetOrPoses.turn ?? assetOrPoses.curious ?? assetOrPoses.idle;
   }
   if (mood === 'sleeping') {
     return assetOrPoses.sleeping ?? assetOrPoses.idle;
@@ -1038,6 +1046,7 @@ export const PET_SKINS: PetSkin[] = [
     name: '皮卡丘',
     school: 'classic-companion',
     layout: 'mascot',
+    motionStyle: 'bouncy',
     badgeIcon: '⚡',
     eatPrefix: '偷偷藏好',
     synecdocheSvg:
@@ -1047,6 +1056,15 @@ export const PET_SKINS: PetSkin[] = [
       maskHeadline: '皮卡丘偷偷藏进了小窝',
       adHeadline: '皮卡丘顺手藏进了小窝',
       receiptTitle: 'NO.025 皮卡丘 · 小窝藏品条',
+    },
+    poses: {
+      idle: '/pets/pikachu-idle.png',
+      curious: '/pets/pikachu-curious.png',
+      happy: '/pets/pikachu-happy.png',
+      turn: '/pets/pikachu-curious.png',
+      listening: '/pets/pikachu-listening.png',
+      disgusted: '/pets/pikachu-disgusted.png',
+      sleeping: '/pets/pikachu-sleeping.png',
     },
     uiTokens: {
       mode: 'light',
@@ -1066,7 +1084,21 @@ export const PET_SKINS: PetSkin[] = [
       shadow: '0 16px 38px rgba(43, 40, 35, 0.14)',
     },
     theme: makeMascotTheme('#E05244', 'rgba(247, 217, 105, 0.96)', '#2B2823'),
-    renderVisual: (mood, cls) => renderSpriteVisual('/pets/pikachu.png', '皮卡丘', mood, cls),
+    renderVisual: (mood, cls) =>
+      renderSpriteVisual(
+        {
+          idle: '/pets/pikachu-idle.png',
+          curious: '/pets/pikachu-curious.png',
+          happy: '/pets/pikachu-happy.png',
+          turn: '/pets/pikachu-curious.png',
+          listening: '/pets/pikachu-listening.png',
+          disgusted: '/pets/pikachu-disgusted.png',
+          sleeping: '/pets/pikachu-sleeping.png',
+        },
+        '皮卡丘',
+        mood,
+        cls,
+      ),
   },
   {
     id: 'classic',
