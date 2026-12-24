@@ -1516,10 +1516,9 @@ export class FloatingPetController {
           </div>
 
           <div>
-            <div class="section-title"><span>小窝配乐集（BGM 指纹）</span></div>
-            <div class="backup-row" style="margin-bottom:6px">
-              <button type="button" class="backup-btn" data-role="bgm-capture-btn" style="border-color:var(--at-danger);color:var(--at-danger)">收进小窝（4秒）</button>
-              <button type="button" class="backup-btn" data-role="bgm-penalty-btn" style="border-color:var(--at-accent);color:var(--at-accent)">记一笔（4秒）</button>
+            <div class="section-title">
+              <span>小窝配乐集（BGM 指纹）</span>
+              <span style="font-weight:400;font-size:10px">去「小窝」快捷采样 · 点 × 移除</span>
             </div>
             <div class="cloud" data-role="bgm-list">
               <span class="empty-hint">暂无已收录 BGM（已内置 Sold Out 等常见滥用歌名）</span>
