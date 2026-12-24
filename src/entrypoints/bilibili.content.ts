@@ -425,7 +425,7 @@ export default defineContentScript({
           document.title.replace(/_哔哩哔哩.*$/, '').trim();
         const label = rawTitle ? rawTitle.slice(0, 14) : '罐头BGM';
         const bvidMatch = window.location.pathname.match(/\/video\/(BV[0-9A-Za-z]+)/);
-        const addRes = await sendMessage<{ ok?: boolean; embedder?: 'dsp' | 'clap' }>({
+        const addRes = await sendMessage<{ ok?: boolean; id?: string; embedder?: 'dsp' | 'clap' }>({
           type: 'ADD_BGM_FINGERPRINT',
           label,
           severity,
@@ -437,7 +437,15 @@ export default defineContentScript({
         refreshPetStatus();
         const tag = severity === 'penalty' ? '滥用降权' : '硬拉黑';
         const modeTag = addRes?.embedder === 'clap' ? ' (CLAP 语义)' : '';
-        return { ok: true, message: `✅ 已收录${tag}音轨「${label}」${modeTag}` };
+        if (addRes?.id) {
+          const addedId = addRes.id;
+          showUndoToast(`已收录${tag}音轨「${label}」`, () => {
+            void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: addedId }).then(() =>
+              refreshPetStatus(),
+            );
+          });
+        }
+        return { ok: true, message: `已收录${tag}音轨「${label}」${modeTag}` };
       },
       onRemoveBgm: async (id) => {
         await sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id });
@@ -482,7 +490,7 @@ export default defineContentScript({
             ? `AI音色·${rawTitle.slice(0, 8)}`
             : '自定义 AI 音色';
         const bvidMatch = window.location.pathname.match(/\/video\/(BV[0-9A-Za-z]+)/);
-        await sendMessage({
+        const addVpRes = await sendMessage<{ ok?: boolean; id?: string }>({
           type: 'ADD_VOICEPRINT',
           label,
           severity,
@@ -492,7 +500,15 @@ export default defineContentScript({
         pet.triggerBgmDisgust();
         refreshPetStatus();
         const tag = severity === 'penalty' ? '联合屏蔽' : '见声就杀';
-        return { ok: true, message: `✅ 已记住「${label}」(${tag})` };
+        if (addVpRes?.id) {
+          const addedId = addVpRes.id;
+          showUndoToast(`已记住「${label}」(${tag})`, () => {
+            void sendMessage({ type: 'REMOVE_VOICEPRINT', id: addedId }).then(() =>
+              refreshPetStatus(),
+            );
+          });
+        }
+        return { ok: true, message: `已记住「${label}」(${tag})` };
       },
       onSetVoiceprintSeverity: async (id, severity) => {
         await sendMessage({ type: 'SET_VOICEPRINT_SEVERITY', id, severity });
@@ -677,7 +693,7 @@ export default defineContentScript({
               const vpLabel = item.author_name
                 ? `AI音色·${item.author_name.slice(0, 8)}`
                 : `AI音色·${label.slice(0, 8)}`;
-              await sendMessage({
+              const addVpRes = await sendMessage<{ ok?: boolean; id?: string }>({
                 type: 'ADD_VOICEPRINT',
                 label: vpLabel,
                 severity: 'block',
@@ -686,12 +702,19 @@ export default defineContentScript({
               });
               pet.triggerBgmDisgust();
               pet.setAudioDiagnostic(`识别为人声口播，已收录「${vpLabel}」到 AI 音色库`, true);
-              showVoiceAlertToast(`识别为人声口播，已收入 AI 音色库「${vpLabel}」`);
+              if (addVpRes?.id) {
+                const addedId = addVpRes.id;
+                showUndoToast(`识别为人声口播，已收入 AI 音色库「${vpLabel}」`, () => {
+                  void sendMessage({ type: 'REMOVE_VOICEPRINT', id: addedId }).then(() =>
+                    refreshPetStatus(),
+                  );
+                });
+              }
               refreshPetStatus();
               return { ok: true, message: `已识别为人声，收入 AI 音色库「${vpLabel}」` };
             }
           }
-          await sendMessage({
+          const addBgmRes = await sendMessage<{ ok?: boolean; id?: string }>({
             type: 'ADD_BGM_FINGERPRINT',
             label,
             severity: 'block',
@@ -701,7 +724,14 @@ export default defineContentScript({
           });
           pet.triggerBgmDisgust();
           pet.setAudioDiagnostic(`识别为背景配乐，已收录《${label}》到配乐集`, true);
-          showVoiceAlertToast(`识别为背景配乐，已收入配乐集《${label}》`);
+          if (addBgmRes?.id) {
+            const addedId = addBgmRes.id;
+            showUndoToast(`识别为背景配乐，已收入配乐集《${label}》`, () => {
+              void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: addedId }).then(() =>
+                refreshPetStatus(),
+              );
+            });
+          }
           refreshPetStatus();
           return { ok: true, message: `已识别为配乐，收入配乐集《${label}》` };
         } finally {

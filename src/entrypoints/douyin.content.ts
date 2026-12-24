@@ -388,7 +388,7 @@ export default defineContentScript({
             .querySelector<HTMLElement>('[data-e2e="video-desc"], [data-e2e="video-title"]')
             ?.textContent?.trim()
             .slice(0, 14) || '抖音BGM';
-        await sendMessage({
+        const addBgmRes = await sendMessage<{ ok?: boolean; id?: string }>({
           type: 'ADD_BGM_FINGERPRINT',
           label,
           severity,
@@ -398,6 +398,14 @@ export default defineContentScript({
         pet.triggerBgmDisgust();
         refreshPetStatus();
         const tag = severity === 'penalty' ? '记一笔' : '收进小窝';
+        if (addBgmRes?.id) {
+          const addedId = addBgmRes.id;
+          showUndoToast(`已收录配乐「${label}」(${tag})`, () => {
+            void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: addedId }).then(() =>
+              refreshPetStatus(),
+            );
+          });
+        }
         return { ok: true, message: `已收录「${label}」(${tag})` };
       },
       onRemoveBgm: async (id) => {
@@ -429,7 +437,7 @@ export default defineContentScript({
             .querySelector<HTMLElement>('[data-e2e="video-desc"], [data-e2e="video-title"]')
             ?.textContent?.trim()
             .slice(0, 10) || '抖音AI音色';
-        await sendMessage({
+        const addVpRes = await sendMessage<{ ok?: boolean; id?: string }>({
           type: 'ADD_VOICEPRINT',
           label: `AI音色·${label}`,
           severity,
@@ -438,7 +446,15 @@ export default defineContentScript({
         pet.triggerBgmDisgust();
         refreshPetStatus();
         const tag = severity === 'penalty' ? '联合屏蔽' : '见声就杀';
-        return { ok: true, message: `✅ 已记住「AI音色·${label}」(${tag})` };
+        if (addVpRes?.id) {
+          const addedId = addVpRes.id;
+          showUndoToast(`已记住「AI音色·${label}」(${tag})`, () => {
+            void sendMessage({ type: 'REMOVE_VOICEPRINT', id: addedId }).then(() =>
+              refreshPetStatus(),
+            );
+          });
+        }
+        return { ok: true, message: `已记住「AI音色·${label}」(${tag})` };
       },
       onSetVoiceprintSeverity: async (id, severity) => {
         await sendMessage({ type: 'SET_VOICEPRINT_SEVERITY', id, severity });
