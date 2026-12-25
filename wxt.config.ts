@@ -1,6 +1,12 @@
 import { defineConfig } from 'wxt';
 import tailwindcss from '@tailwindcss/vite';
 import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+
+const pkgVersion: string =
+  process.env.npm_package_version ||
+  JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version ||
+  '0.0.0';
 
 function gitShortHash(): string {
   try {
@@ -28,8 +34,9 @@ export default defineConfig({
           key: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4tMrjs/nHgJeaHNco5TganPvNCzqF3m49S9z4vKLxO1iQdcaJe27hJh8A73Ju94MtMSUXP5DkIZtKblseKLpeFa0BIkscr8hQa6eENWZRIJe1QvLKBjcyo4/21pGlRXPhbeAybhnulXhC+MdFu1ots/NL0SquNum5PFePTaOXOMPKLNPFOFSckTzqdkRB7ZGRtR2mKh4RN5spbI/IkZWddQ3NGfV+5UzY6M7LfOWqTXgxCpZsfnXHJrCOxg0P6bB7Edr6PAdAW7leIzTmB0l/P0atgl5C8+lu43dxEuILmJt911iOOfCHvVEiWVfNqXgmyQ/J0KUdeZ7PSS+jAqyPwIDAQAB',
         }),
     name: command === 'serve' ? 'AT Pet (dev)' : 'AT Pet',
+    version: pkgVersion,
     // Shown on chrome://extensions so a stale/foreign build is obvious at a glance.
-    version_name: `${process.env.npm_package_version ?? '0'}+${gitShortHash()}`,
+    version_name: `${pkgVersion}+${gitShortHash()}`,
     description: '本地 AI 注意力过滤与伴生数字宠物（B 站 / 小红书 / 抖音网页版）',
     permissions: ['storage', 'offscreen'],
     host_permissions: [
