@@ -40,7 +40,9 @@ export type BuiltinPetSkinId =
   | 'cloud-hourglass'
   | 'deepseek-shark'
   | 'claude-chan'
-  | 'openai-dragon'
+  | 'miku'
+  | 'silver-dragon-tall'
+  | 'silver-dragon-mini'
   | 'pikachu'
   | 'classic';
 
@@ -378,6 +380,59 @@ function resolvePuffMorph(ctx: PetDynamicContext): PetMorphResolution {
     return { formId: 'dj', formName: '音浪粉团', path: '/pets/puff-morph-dj.png' };
   }
   return { formId: 'base', formName: '原味粉团', path: '/pets/puff-morph-base.png' };
+}
+
+function makeDragonSkin(
+  id: 'silver-dragon-tall' | 'silver-dragon-mini',
+  name: string,
+): PetSkin {
+  const title = name;
+  const poses = {
+    idle: `/pets/${id}-idle.png`,
+    curious: `/pets/${id}-curious.png`,
+    happy: `/pets/${id}-happy.png`,
+    turn: `/pets/${id}-curious.png`,
+    listening: `/pets/${id}-listening.png`,
+    disgusted: `/pets/${id}-disgusted.png`,
+    sleeping: `/pets/${id}-sleeping.png`,
+  };
+  return {
+    id,
+    name,
+    school: 'ai-companion',
+    layout: 'mascot',
+    motionStyle: 'floaty',
+    badgeIcon: '✦',
+    eatPrefix: '振翅收走',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15c1-5 5-9 12-10-1 4-2 7-5 9 2 0 4 1 6 3-4 1-8 1-13-2z"/></svg>',
+    copy: {
+      eatPrefix: '振翅收走',
+      maskHeadline: '白银龙娘振翅收进了小窝',
+      adHeadline: '白银龙娘顺手扫走了推广',
+      receiptTitle: title + ' · 小窝藏品条',
+    },
+    poses,
+    uiTokens: {
+      mode: 'light',
+      bg: '#F3FAF7',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#E6F4EE',
+      border: '#CFEAE1',
+      text: '#1D2C28',
+      muted: '#5E7871',
+      accent: '#10A37F',
+      accentSoft: 'rgba(16, 163, 127, 0.14)',
+      positive: '#258B6D',
+      positiveSoft: 'rgba(37, 139, 109, 0.13)',
+      danger: '#D4545A',
+      dangerSoft: 'rgba(212, 84, 90, 0.12)',
+      maskBg: 'rgba(243, 250, 247, 0.93)',
+      shadow: '0 16px 38px rgba(29, 44, 40, 0.14)',
+    },
+    theme: makeMascotTheme('#10A37F', 'rgba(235, 250, 244, 0.96)', '#1D2C28'),
+    renderVisual: (mood, cls) => renderSpriteVisual(poses, title, mood, cls),
+  };
 }
 
 export const PET_SKINS: PetSkin[] = [
@@ -1048,7 +1103,7 @@ export const PET_SKINS: PetSkin[] = [
   // ─── 3. AI Companion Mascot Skins (6-Pose Multi-Action Suite) ────────────────
   {
     id: 'deepseek-shark',
-    name: '鲸鱼娘',
+    name: '大肥鱼',
     school: 'ai-companion',
     layout: 'mascot',
     motionStyle: 'bouncy',
@@ -1058,9 +1113,9 @@ export const PET_SKINS: PetSkin[] = [
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17c3-1 5-6 9-11 0 4 2 7 7 10"/><path d="M3 19c3 1.5 6 1.5 9 0s6-1.5 9 0"/></svg>',
     copy: {
       eatPrefix: '一口干饭',
-      maskHeadline: '蓝色大肥鱼一口吃进了小窝',
-      adHeadline: '鲸鱼娘顺手吃掉了推广',
-      receiptTitle: 'DeepSeek 鲸鱼娘 · 小窝藏品条',
+      maskHeadline: '大肥鱼一口吃进了小窝',
+      adHeadline: '大肥鱼顺手吃掉了推广',
+      receiptTitle: '大肥鱼 · 小窝藏品条',
     },
     poses: {
       idle: '/pets/deepseek-shark-idle.png',
@@ -1100,7 +1155,7 @@ export const PET_SKINS: PetSkin[] = [
           disgusted: '/pets/deepseek-shark-disgusted.png',
           sleeping: '/pets/deepseek-shark-sleeping.png',
         },
-        '鲨鱼娘',
+        '大肥鱼',
         mood,
         cls,
       ),
@@ -1114,7 +1169,7 @@ export const PET_SKINS: PetSkin[] = [
     badgeIcon: '✦',
     eatPrefix: '优雅收好',
     synecdocheSvg:
-      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3z"/></svg>',
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7Q7 4 2 5v14q5-1 10 2 5-3 10-2V5q-5-1-10 2v14M16 5v7l2-2 2 2V5"/></svg>',
     copy: {
       eatPrefix: '优雅收好',
       maskHeadline: 'Claude大小姐把噪音收进了小窝',
@@ -1159,70 +1214,72 @@ export const PET_SKINS: PetSkin[] = [
           disgusted: '/pets/claude-chan-disgusted.png',
           sleeping: '/pets/claude-chan-sleeping.png',
         },
-        'Claude娘',
+        'Claude大小姐',
         mood,
         cls,
       ),
   },
   {
-    id: 'openai-dragon',
-    name: '龙娘',
-    school: 'ai-companion',
+    id: 'miku',
+    name: '初音未来',
+    school: 'classic-companion',
     layout: 'mascot',
-    motionStyle: 'floaty',
+    motionStyle: 'bouncy',
     badgeIcon: '✦',
-    eatPrefix: '振翅收走',
+    eatPrefix: '挥葱收走',
     synecdocheSvg:
-      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15c1-5 5-9 12-10-1 4-2 7-5 9 2 0 4 1 6 3-4 1-8 1-13-2z"/></svg>',
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
     copy: {
-      eatPrefix: '振翅收走',
-      maskHeadline: '白银龙娘振翅收进了小窝',
-      adHeadline: '白银龙娘顺手扫走了推广',
-      receiptTitle: '白银龙娘 · 小窝藏品条',
+      eatPrefix: '挥葱收走',
+      maskHeadline: '初音挥挥大葱把噪音收进了小窝',
+      adHeadline: '初音顺手把推广切掉了',
+      receiptTitle: 'Miku 01 · 小窝藏品条',
     },
     poses: {
-      idle: '/pets/openai-dragon-idle.png',
-      curious: '/pets/openai-dragon-curious.png',
-      happy: '/pets/openai-dragon-happy.png',
-      turn: '/pets/openai-dragon-curious.png',
-      listening: '/pets/openai-dragon-listening.png',
-      disgusted: '/pets/openai-dragon-disgusted.png',
-      sleeping: '/pets/openai-dragon-sleeping.png',
+      idle: '/pets/miku-idle.png',
+      curious: '/pets/miku-curious.png',
+      happy: '/pets/miku-happy.png',
+      turn: '/pets/miku-curious.png',
+      listening: '/pets/miku-listening.png',
+      disgusted: '/pets/miku-disgusted.png',
+      sleeping: '/pets/miku-sleeping.png',
     },
     uiTokens: {
       mode: 'light',
-      bg: '#F3FAF7',
+      bg: '#F1FAF9',
       surface: '#FFFFFF',
-      surfaceSubtle: '#E6F4EE',
-      border: '#CFEAE1',
-      text: '#1D2C28',
-      muted: '#5E7871',
-      accent: '#10A37F',
-      accentSoft: 'rgba(16, 163, 127, 0.14)',
-      positive: '#258B6D',
-      positiveSoft: 'rgba(37, 139, 109, 0.13)',
-      danger: '#D4545A',
-      dangerSoft: 'rgba(212, 84, 90, 0.12)',
-      maskBg: 'rgba(243, 250, 247, 0.93)',
-      shadow: '0 16px 38px rgba(29, 44, 40, 0.14)',
+      surfaceSubtle: '#E2F5F3',
+      border: '#C4E9E5',
+      text: '#1C2C2E',
+      muted: '#58787B',
+      accent: '#23A8A0',
+      accentSoft: 'rgba(57, 197, 187, 0.16)',
+      positive: '#279175',
+      positiveSoft: 'rgba(39, 145, 117, 0.13)',
+      danger: '#E04F82',
+      dangerSoft: 'rgba(224, 79, 130, 0.13)',
+      maskBg: 'rgba(241, 250, 249, 0.93)',
+      shadow: '0 16px 38px rgba(28, 44, 46, 0.14)',
     },
-    theme: makeMascotTheme('#10A37F', 'rgba(235, 250, 244, 0.96)', '#1D2C28'),
+    theme: makeMascotTheme('#23A8A0', 'rgba(232, 250, 248, 0.96)', '#1C2C2E'),
     renderVisual: (mood, cls) =>
       renderSpriteVisual(
         {
-          idle: '/pets/openai-dragon-idle.png',
-          curious: '/pets/openai-dragon-curious.png',
-          happy: '/pets/openai-dragon-happy.png',
-          turn: '/pets/openai-dragon-curious.png',
-          listening: '/pets/openai-dragon-listening.png',
-          disgusted: '/pets/openai-dragon-disgusted.png',
-          sleeping: '/pets/openai-dragon-sleeping.png',
+          idle: '/pets/miku-idle.png',
+          curious: '/pets/miku-curious.png',
+          happy: '/pets/miku-happy.png',
+          turn: '/pets/miku-curious.png',
+          listening: '/pets/miku-listening.png',
+          disgusted: '/pets/miku-disgusted.png',
+          sleeping: '/pets/miku-sleeping.png',
         },
-        '白银龙娘',
+        '初音未来',
         mood,
         cls,
       ),
   },
+  makeDragonSkin('silver-dragon-tall', '白银龙娘 · 修长'),
+  makeDragonSkin('silver-dragon-mini', '白银龙娘 · Q 版'),
 
   // ─── 4. Legacy / Dev Companion Skins ─────────────────────────────────────────
   {
