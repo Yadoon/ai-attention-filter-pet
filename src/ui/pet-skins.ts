@@ -408,8 +408,8 @@ function makeDragonSkin(
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15c1-5 5-9 12-10-1 4-2 7-5 9 2 0 4 1 6 3-4 1-8 1-13-2z"/></svg>',
     copy: {
       eatPrefix: '振翅收走',
-      maskHeadline: '白银龙娘振翅收进了小窝',
-      adHeadline: '白银龙娘顺手扫走了推广',
+      maskHeadline: 'GPT龙娘振翅收进了小窝',
+      adHeadline: 'GPT龙娘顺手扫走了推广',
       receiptTitle: title + ' · 小窝藏品条',
     },
     poses,
@@ -1278,8 +1278,8 @@ export const PET_SKINS: PetSkin[] = [
         cls,
       ),
   },
-  makeDragonSkin('silver-dragon-tall', '白银龙娘 · 修长'),
-  makeDragonSkin('silver-dragon-mini', '白银龙娘 · Q 版'),
+  makeDragonSkin('silver-dragon-tall', 'GPT龙娘 Ⅰ'),
+  makeDragonSkin('silver-dragon-mini', 'GPT龙娘 Ⅱ'),
 
   // ─── 4. Legacy / Dev Companion Skins ─────────────────────────────────────────
   {
