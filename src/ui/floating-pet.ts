@@ -1789,13 +1789,13 @@ export class FloatingPetController {
             <div class="skin-picker" data-role="skin-picker">
               ${skinButtonsHtml}
             </div>
-            <div class="slider-box" style="margin-top:8px;padding:7px 10px">
-              <div class="slider-head">
+            <div class="slider-box" style="margin-top:8px">
+              <div class="section-title" style="margin-bottom:4px">
                 <span>桌宠缩放大小</span>
-                <span class="slider-val" data-role="pet-scale-val">100%</span>
+                <span data-role="pet-scale-val" style="color:var(--at-accent);font-family:monospace">100%</span>
               </div>
-              <input class="slider" type="range" min="0.75" max="2.2" step="0.05" value="1" data-role="pet-scale" />
-              <div class="slider-hint">75%–220% 高清无级缩放 · 悬停桌宠按住 Alt + 滚轮微调</div>
+              <input type="range" min="0.75" max="2.2" step="0.05" value="1" data-role="pet-scale" />
+              <div class="empty-hint" style="margin-top:4px;font-size:10px">75%–220% 高清缩放 · 悬停桌宠按住 Alt + 滚轮微调</div>
             </div>
 
             <div class="custom-pet-bar">
