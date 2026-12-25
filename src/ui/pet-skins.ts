@@ -40,6 +40,7 @@ export type BuiltinPetSkinId =
   | 'cloud-hourglass'
   | 'deepseek-shark'
   | 'claude-chan'
+  | 'gemini-cat'
   | 'miku'
   | 'silver-dragon-tall'
   | 'silver-dragon-mini'
@@ -1215,6 +1216,65 @@ export const PET_SKINS: PetSkin[] = [
           sleeping: '/pets/claude-chan-sleeping.png',
         },
         'Claude大小姐',
+        mood,
+        cls,
+      ),
+  },
+  {
+    id: 'gemini-cat',
+    name: 'Gemini猫猫',
+    school: 'ai-companion',
+    layout: 'mascot',
+    motionStyle: 'bouncy',
+    badgeIcon: '✦',
+    eatPrefix: '猫爪拍飞',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10L6.5 4.5L10.5 7.5M19 10L17.5 4.5L13.5 7.5"/><path d="M12 10l1.6 3.4L17 15l-3.4 1.6L12 20l-1.6-3.4L7 15l3.4-1.6L12 10z"/></svg>',
+    copy: {
+      eatPrefix: '猫爪拍飞',
+      maskHeadline: 'Gemini猫猫一爪拍进了小窝',
+      adHeadline: 'Gemini猫猫顺手拨走了推广',
+      receiptTitle: 'Gemini猫猫 · 星穹藏品条',
+    },
+    poses: {
+      idle: '/pets/gemini-cat-idle.png',
+      curious: '/pets/gemini-cat-curious.png',
+      happy: '/pets/gemini-cat-happy.png',
+      turn: '/pets/gemini-cat-curious.png',
+      listening: '/pets/gemini-cat-listening.png',
+      disgusted: '/pets/gemini-cat-disgusted.png',
+      sleeping: '/pets/gemini-cat-sleeping.png',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#F5F4FC',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#ECEAF8',
+      border: '#DCD8F2',
+      text: '#262238',
+      muted: '#6E688A',
+      accent: '#6359C9',
+      accentSoft: 'rgba(99, 89, 201, 0.14)',
+      positive: '#3A8E7A',
+      positiveSoft: 'rgba(58, 142, 122, 0.13)',
+      danger: '#D84E86',
+      dangerSoft: 'rgba(216, 78, 134, 0.13)',
+      maskBg: 'rgba(245, 244, 252, 0.93)',
+      shadow: '0 16px 38px rgba(38, 34, 56, 0.14)',
+    },
+    theme: makeMascotTheme('#6359C9', 'rgba(240, 238, 253, 0.96)', '#262238'),
+    renderVisual: (mood, cls) =>
+      renderSpriteVisual(
+        {
+          idle: '/pets/gemini-cat-idle.png',
+          curious: '/pets/gemini-cat-curious.png',
+          happy: '/pets/gemini-cat-happy.png',
+          turn: '/pets/gemini-cat-curious.png',
+          listening: '/pets/gemini-cat-listening.png',
+          disgusted: '/pets/gemini-cat-disgusted.png',
+          sleeping: '/pets/gemini-cat-sleeping.png',
+        },
+        'Gemini猫猫',
         mood,
         cls,
       ),
