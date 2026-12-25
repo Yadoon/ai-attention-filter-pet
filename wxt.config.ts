@@ -21,7 +21,12 @@ export default defineConfig({
   manifest: ({ command }) => ({
     // Fixed RSA public key so unpacked installs across multiple devices share the exact
     // same Chrome Extension ID (gpbbbfhdglcbbkeanhfbiickicmmeonl) and can use chrome.storage.sync.
-    key: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4tMrjs/nHgJeaHNco5TganPvNCzqF3m49S9z4vKLxO1iQdcaJe27hJh8A73Ju94MtMSUXP5DkIZtKblseKLpeFa0BIkscr8hQa6eENWZRIJe1QvLKBjcyo4/21pGlRXPhbeAybhnulXhC+MdFu1ots/NL0SquNum5PFePTaOXOMPKLNPFOFSckTzqdkRB7ZGRtR2mKh4RN5spbI/IkZWddQ3NGfV+5UzY6M7LfOWqTXgxCpZsfnXHJrCOxg0P6bB7Edr6PAdAW7leIzTmB0l/P0atgl5C8+lu43dxEuILmJt911iOOfCHvVEiWVfNqXgmyQ/J0KUdeZ7PSS+jAqyPwIDAQAB',
+    // Chrome Web Store rejects manifests containing `key`, so omit it when CWS=1.
+    ...(process.env.CWS === '1'
+      ? {}
+      : {
+          key: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4tMrjs/nHgJeaHNco5TganPvNCzqF3m49S9z4vKLxO1iQdcaJe27hJh8A73Ju94MtMSUXP5DkIZtKblseKLpeFa0BIkscr8hQa6eENWZRIJe1QvLKBjcyo4/21pGlRXPhbeAybhnulXhC+MdFu1ots/NL0SquNum5PFePTaOXOMPKLNPFOFSckTzqdkRB7ZGRtR2mKh4RN5spbI/IkZWddQ3NGfV+5UzY6M7LfOWqTXgxCpZsfnXHJrCOxg0P6bB7Edr6PAdAW7leIzTmB0l/P0atgl5C8+lu43dxEuILmJt911iOOfCHvVEiWVfNqXgmyQ/J0KUdeZ7PSS+jAqyPwIDAQAB',
+        }),
     name: command === 'serve' ? 'AT Pet (dev)' : 'AT Pet',
     // Shown on chrome://extensions so a stale/foreign build is obvious at a glance.
     version_name: `${process.env.npm_package_version ?? '0'}+${gitShortHash()}`,

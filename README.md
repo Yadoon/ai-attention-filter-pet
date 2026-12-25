@@ -9,11 +9,11 @@
 一款面向个人注意力主权的 **100% 纯本地 AI 浏览器扩展与伴生数字桌宠**（Chrome / Edge MV3），现已覆盖 **B 站 / 小红书 / 抖音网页版**。  
 通过“投喂 / 纠偏”学习你的真实品味，在刷信息流与短视频时默默替你挡掉营销号、软广与洗脑 BGM——**零后端服务器、零 API 费用、隐私完全留在本地**。
 
-[![Release](https://img.shields.io/badge/release-v0.3.2-38bdf8?style=flat-square)](https://github.com/Yadoon/ai-attention-filter-pet/releases/tag/v0.3.2)
+[![Release](https://img.shields.io/badge/release-v0.3.3-38bdf8?style=flat-square)](https://github.com/Yadoon/ai-attention-filter-pet/releases/tag/v0.3.3)
 [![Manifest V3](https://img.shields.io/badge/Chrome%20%2F%20Edge-MV3-34d399?style=flat-square)](docs/USER_GUIDE.md)
-[![Local AI](https://img.shields.io/badge/Local%20AI-WASM%20q8%20%2B%20CLAP-a78bfa?style=flat-square)](docs/research/memory-benchmark-log.md)
-[![Tests](https://img.shields.io/badge/Tests-20%20passed-22c55e?style=flat-square)](tests/engine.test.ts)
-[![Benchmark](https://img.shields.io/badge/Benchmark-MicroLens--1M%20%26%20CHASM-f59e0b?style=flat-square)](docs/research/memory-benchmark-log.md)
+[![Local AI](https://img.shields.io/badge/Local%20AI-WASM%20q8%20%2B%20Voiceprint%20%2B%20CLAP-a78bfa?style=flat-square)](docs/research/memory-benchmark-log.md)
+[![Tests](https://img.shields.io/badge/Tests-28%20passed-22c55e?style=flat-square)](tests/engine.test.ts)
+[![Benchmark](https://img.shields.io/badge/Benchmark-MicroLens--1M%20%26%20CHASM%20%26%20Audio-f59e0b?style=flat-square)](docs/research/memory-benchmark-log.md)
 
 [快速开始](#-快速开始) · [效果演示](#-核心特性演示) · [客观评测](#-公开数据集客观评测microlens-1m) · [使用指南](docs/USER_GUIDE.md) · [更新日志](CHANGELOG.md)
 
@@ -73,12 +73,12 @@
 
 | 模块 | 能力说明 |
 | :--- | :--- |
-| **三端信息流适配** | 支持 **B 站**（含隐藏首页大轮播图、SponsorBlock 跳过恰饭）、**小红书**（探索瀑布流 / `/red_video`）、**抖音网页版**（`/jingxuan` / 视频页），支持跨平台 `-0.04` 柔和共享记忆或独立记忆开关 |
+| **三端信息流适配** | 支持 **B 站**（含隐藏首页大轮播图、播放页/全屏快捷听声与投喂按钮、SponsorBlock 跳过恰饭）、**小红书**（探索瀑布流 / `/red_video`）、**抖音网页版**（`/jingxuan` / 视频页），支持跨平台 `-0.04` 柔和共享记忆或独立记忆开关 |
 | **本地 AI 引擎** | `Transformers.js` + `ONNX Runtime WASM (q8)`，多设备计算结果 100% 一致，严格 Fail-Open 不卡页面 |
-| **v5 记忆治理** | **Top-3 Hybrid** 共识打分 + **B 站粗分区护栏** + **CURATOR** 净价值毒样本淘汰 + **45 天 SoftForget** 软遗忘 + 记忆体检面板 |
-| **手账桌宠与百变粉团** | 原创水彩 **绒团鸮**（Lv.1→6 轻养成）与 **🌸 百变粉团**（7 套立绘、跨屏卡片「灵魂吸入」动画与主动分区变身）、小窝藏品箱、自定义 PNG/JSON 主题包工坊 |
-| **MSE 音频旁路与 CLAP** | `SourceBuffer` 解码层音频旁路（支持抖音/小红书静音无感采音）、三端卡片级 `🎵 BGM` 收录、`● 偷听中` 胶囊与 12 柱实时音谱图 + 本地 **CLAP** 音频大模型泛化 |
-| **可解释性与云同步** | 「小窝藏品条」决策账单、调试模式打分徽章、固定公钥 Chrome 账号自动漫游、Int8+Base64 量化音轨同步 + JSON 备份 |
+| **v5 记忆治理与话术守卫** | **Top-3 Hybrid** 共识打分 + **B 站粗分区护栏** + **CURATOR** 净价值毒样本淘汰 + **45 天 SoftForget** 软遗忘 + 跨平台伪因果/鸡汤营销话术守卫 + 小窝可检索「已投喂样本」管理 |
+| **AI 音色 & BGM 听觉守卫** | 64 维滑动窗口（2.2s）**AI 配音声纹引擎** + 经典语音/音乐判别器（SMD 自动分流人声与配乐）+ B 站首页点前流式预听 + MSE 解码层无感采音 + 本地 **CLAP** 泛化 + 统一 `联合 / 强拦 / 关` 策略 |
+| **高清 6 姿态桌宠与缩放** | 512×512 高清 6 姿态透明精灵阵容（**皮卡丘 / 大肥鱼 / Claude大小姐 / GPT龙娘 Ⅰ·Ⅱ / 初音未来 / Gemini猫猫**）+ 原创水彩 **绒团鸮** 与 **百变粉团**；支持 **75%–220% 无级缩放**（默认 120%，悬停 `Alt+滚轮` 微调）与多图 / GIF / WebP / JSON 主题包导入导出 |
+| **可解释性与云同步** | 统一手账色板遮罩枚举标签（语义/听觉/规则/手动）+ 「小窝藏品条」决策账单 + 固定公钥 Chrome 账号自动漫游 + Int8+Base64 量化音轨同步 + JSON 备份 |
 
 ---
 
@@ -120,12 +120,13 @@ pnpm build
 
 ### 常用开发与验证命令
 ```bash
-pnpm typecheck       # TypeScript 严格类型检查
-pnpm test            # 运行单元测试（20 个用例）
-pnpm bench:memory    # 运行 MicroLens-1M 离线客观评测（首次自动下载数据集）
+pnpm typecheck        # TypeScript 严格类型检查
+pnpm test             # 运行单元测试（28 个用例）
+pnpm bench:memory     # 运行 MicroLens-1M 离线客观评测（首次自动下载数据集）
 pnpm bench:xhs-softad # 运行 NeurIPS 2025 CHASM 小红书软广评测
-pnpm bench:all       # 运行全部离线客观评测
-pnpm build           # 构建生产版 Chrome MV3 扩展
+pnpm bench:audio      # 运行 AI 音色 / 语音-音乐判别离线评测
+pnpm bench:all        # 运行全部离线客观评测
+pnpm build            # 构建生产版 Chrome MV3 扩展
 ```
 
 ---
@@ -134,7 +135,7 @@ pnpm build           # 构建生产版 Chrome MV3 扩展
 
 - [x] **v0.1.0**：B 站全链路适配、v4 记忆引擎（CURATOR + Top-3 Hybrid + SoftForget）、决策账单、音轨防洗脑（DSP / CLAP）、SponsorBlock、跨设备 Chrome 云同步、MicroLens-1M 客观评测基准
 - [x] **v0.2.0**：v5 粗分区护栏、记忆体检面板、手账 `PetThemePack` UI 与 17 套原创透明底桌宠精灵
-- [x] **v0.3.0 – v0.3.2**：小红书 / 抖音网页版三端覆盖、MSE 解码层无感听歌与 12 柱实时音谱、**🌸 百变粉团** 跨屏吸入动画与动态变身、CHASM 软广评测基准、Chrome Web Store 上架材料与隐私政策
+- [x] **v0.3.0 – v0.3.3**：小红书 / 抖音网页版三端覆盖、MSE 解码层无感听歌与 12 柱实时音谱、**AI 音色声纹 + 营销话术联合守卫**、B 站播放页/全屏快捷听声与投喂、**512px 六姿态桌宠全家桶**（皮卡丘 / 大肥鱼 / Claude大小姐 / GPT龙娘 Ⅰ·Ⅱ / 初音未来 / Gemini猫猫）与 **75%–220% 无级缩放**、多图/GIF 主题包工坊、CHASM & 音频客观评测基准、Chrome Web Store 上架材料与隐私政策
 - [ ] **v0.4.0**：已收录配乐页面联动（自动静音 / 切下一条）、周报战报图、社区规则包分享
 - [ ] **Long-term**：面向移动端（Android 无障碍悬浮宠）与买方决策个人 Agent 演进
 
@@ -145,7 +146,7 @@ pnpm build           # 构建生产版 Chrome MV3 扩展
 - [完整使用指南（安装、调参、云同步、FAQ）](docs/USER_GUIDE.md)
 - [版本更新日志（CHANGELOG）](CHANGELOG.md)
 - [隐私政策（中英文）](docs/PRIVACY.md) · [商店上架材料清单](docs/STORE_LISTING.md)
-- [离线记忆 Benchmark 实验记录](docs/research/memory-benchmark-log.md) · [小红书软广 Benchmark 日志](docs/research/xhs-softad-benchmark-log.md)
+- [离线记忆 Benchmark 实验记录](docs/research/memory-benchmark-log.md) · [小红书软广 Benchmark 日志](docs/research/xhs-softad-benchmark-log.md) · [音频/音色 Benchmark 日志](docs/research/audio-voiceprint-benchmark-log.md)
 - [个人 Agent 记忆前沿论文调研（2025–2026）](docs/research/personal-agent-memory-survey-2026.md)
 - [技术架构设计文档](docs/design.md)
 
