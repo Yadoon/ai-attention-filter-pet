@@ -885,8 +885,8 @@ const STYLES = `
   /* Floating Pet Button (Orb or Free-standing Mascot) */
   .pet-btn {
     position: relative;
-    width: 58px;
-    height: 58px;
+    width: calc(58px * var(--pet-scale, 1));
+    height: calc(58px * var(--pet-scale, 1));
     border-radius: 50%;
     border: 1.5px solid var(--orb-border, rgba(56, 189, 248, 0.45));
     background: var(--orb-bg, radial-gradient(circle at 30% 25%, #1e293b, #0f172a 75%));
@@ -913,8 +913,8 @@ const STYLES = `
   }
 
   .pet-btn.layout-mascot {
-    width: 96px;
-    height: 100px;
+    width: calc(96px * var(--pet-scale, 1));
+    height: calc(100px * var(--pet-scale, 1));
     border-radius: 0;
     border: none;
     background: transparent;
@@ -1379,6 +1379,24 @@ const STYLES = `
     transition: transform 120ms ease;
   }
 
+  /* Anchor the torso, since the tail alternates sides in these PNGs.
+     Keep translate independent of the existing mood transforms. */
+  .pet-btn.skin-pikachu .pet-sprite[src$="/pikachu-listening.png"] {
+    translate: -8% 0;
+  }
+
+  .pet-btn.skin-pikachu .pet-sprite:is([src$="/pikachu-idle.png"], [src$="/pikachu-curious.png"], [src$="/pikachu-happy.png"]) {
+    translate: 8% 0;
+  }
+
+  .pet-btn.skin-pikachu .pet-sprite[src$="/pikachu-disgusted.png"] {
+    translate: 4% 0;
+  }
+
+  .pet-btn.skin-pikachu .pet-sprite[src$="/pikachu-sleeping.png"] {
+    translate: 0 10%;
+  }
+
   .pet-btn.inhale-left .pet-visual {
     transform: scaleX(-1);
   }
@@ -1500,6 +1518,9 @@ export class FloatingPetController {
   private customPetNameInput: HTMLInputElement | null = null;
   private customPetPaletteSelect: HTMLSelectElement | null = null;
   private customPetMotionSelect: HTMLSelectElement | null = null;
+  private petScaleInput: HTMLInputElement | null = null;
+  private petScaleValEl: HTMLSpanElement | null = null;
+  private petScale = 1;
   private customPetExportBtn: HTMLButtonElement | null = null;
   private customPetMsgEl: HTMLDivElement | null = null;
   private pendingCustomImageUrl = '';
@@ -1768,6 +1789,15 @@ export class FloatingPetController {
             <div class="skin-picker" data-role="skin-picker">
               ${skinButtonsHtml}
             </div>
+            <div class="slider-box" style="margin-top:8px;padding:7px 10px">
+              <div class="slider-head">
+                <span>桌宠缩放大小</span>
+                <span class="slider-val" data-role="pet-scale-val">100%</span>
+              </div>
+              <input class="slider" type="range" min="0.75" max="1.8" step="0.05" value="1" data-role="pet-scale" />
+              <div class="slider-hint">75%–180% 自由缩放 · 也可悬停桌宠按住 Alt + 滚轮微调</div>
+            </div>
+
             <div class="custom-pet-bar">
               <button type="button" class="backup-btn" style="flex:1" data-role="custom-pet-pick">+ 导入宠物（多图 / GIF / JSON）</button>
               <button type="button" class="backup-btn" style="display:none" data-role="custom-pet-export">导出主题包</button>
@@ -2021,6 +2051,8 @@ export class FloatingPetController {
     this.posMinSimInput = shadow.querySelector('[data-role="pos-min"]');
     this.posMinSimValEl = shadow.querySelector('[data-role="pos-min-val"]');
     this.skinPickerEl = shadow.querySelector('[data-role="skin-picker"]');
+    this.petScaleInput = shadow.querySelector('[data-role="pet-scale"]');
+    this.petScaleValEl = shadow.querySelector('[data-role="pet-scale-val"]');
     this.customPetFileInput = shadow.querySelector('[data-role="custom-pet-file"]');
     this.customPetEditorEl = shadow.querySelector('[data-role="custom-pet-editor"]');
     this.customPetPreviewEl = shadow.querySelector('[data-role="custom-pet-preview"]');
@@ -2385,6 +2417,33 @@ export class FloatingPetController {
     customPickBtn?.addEventListener('click', () => {
       this.customPetFileInput?.click();
     });
+
+    this.petScaleInput?.addEventListener('input', () => {
+      const next = Number(this.petScaleInput?.value ?? 1);
+      this.applyPetScale(next);
+    });
+    this.petScaleInput?.addEventListener('change', () => {
+      const next = this.applyPetScale(Number(this.petScaleInput?.value ?? 1));
+      this.options.onConfigPatch({ petScale: next }, false);
+    });
+
+    // Quick resize gesture: Alt + scroll wheel while hovering over the pet.
+    let wheelSaveTimer: number | null = null;
+    this.petBtnEl?.addEventListener(
+      'wheel',
+      (e) => {
+        if (!e.altKey) return;
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.1 : -0.1;
+        const next = this.applyPetScale(this.petScale + delta);
+        if (wheelSaveTimer !== null) window.clearTimeout(wheelSaveTimer);
+        wheelSaveTimer = window.setTimeout(() => {
+          wheelSaveTimer = null;
+          this.options.onConfigPatch({ petScale: next }, false);
+        }, 280);
+      },
+      { passive: false },
+    );
 
     this.customPetFileInput?.addEventListener('change', () => {
       const files = Array.from(this.customPetFileInput?.files ?? []);
@@ -3134,6 +3193,22 @@ export class FloatingPetController {
     }
   }
 
+  applyPetScale(scale?: number): number {
+    const raw = typeof scale === 'number' && Number.isFinite(scale) ? scale : 1;
+    const clamped = Math.round(Math.max(0.75, Math.min(1.8, raw)) * 20) / 20;
+    this.petScale = clamped;
+    if (this.wrapEl) {
+      this.wrapEl.style.setProperty('--pet-scale', String(clamped));
+    }
+    if (this.petScaleInput) {
+      this.petScaleInput.value = String(clamped);
+    }
+    if (this.petScaleValEl) {
+      this.petScaleValEl.textContent = `${Math.round(clamped * 100)}%`;
+    }
+    return clamped;
+  }
+
   applySkin(skinId?: PetSkinId): void {
     const skin = setActivePetSkinId(skinId);
     this.activeSkin = skin;
@@ -3227,6 +3302,10 @@ export class FloatingPetController {
     }
 
     this.setDegraded(!status.modelReady, status.backend, status.modelLoading, status.modelError);
+
+    if (typeof status.config.petScale === 'number') {
+      this.applyPetScale(status.config.petScale);
+    }
 
     if (this.thresholdInput && this.thresholdValEl) {
       this.thresholdInput.value = String(status.config.l2Threshold);

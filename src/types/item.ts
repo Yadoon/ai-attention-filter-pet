@@ -82,6 +82,8 @@ export interface FilterConfig {
   enableL2: boolean;
   /** Active companion pet avatar skin. */
   petSkin: PetSkinId;
+  /** Floating pet display scale multiplier (0.75 - 1.8, default 1.0). */
+  petScale?: number;
   /** Also click Bilibili's native "not interested" action when feeding a card. */
   syncNativeDislike: boolean;
   /** Show per-card scoring breakdown badges for debugging & tuning. */
@@ -119,6 +121,7 @@ export const DEFAULT_FILTER_CONFIG: FilterConfig = {
   inferenceTimeoutMs: 12000,
   enableL2: true,
   petSkin: 'pikachu',
+  petScale: 1,
   syncNativeDislike: true,
   debugMode: false,
   hideAds: true,
