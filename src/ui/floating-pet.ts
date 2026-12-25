@@ -1794,8 +1794,8 @@ export class FloatingPetController {
                 <span>桌宠缩放大小</span>
                 <span class="slider-val" data-role="pet-scale-val">100%</span>
               </div>
-              <input class="slider" type="range" min="0.75" max="1.8" step="0.05" value="1" data-role="pet-scale" />
-              <div class="slider-hint">75%–180% 自由缩放 · 也可悬停桌宠按住 Alt + 滚轮微调</div>
+              <input class="slider" type="range" min="0.75" max="2.2" step="0.05" value="1" data-role="pet-scale" />
+              <div class="slider-hint">75%–220% 高清无级缩放 · 悬停桌宠按住 Alt + 滚轮微调</div>
             </div>
 
             <div class="custom-pet-bar">
@@ -2965,10 +2965,10 @@ export class FloatingPetController {
         reader.readAsDataURL(file);
       });
     }
-    return this.resizeImageTo256Png(file);
+    return this.resizeImageTo512Png(file);
   }
 
-  private resizeImageTo256Png(file: File): Promise<string> {
+  private resizeImageTo512Png(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error('read failed'));
@@ -2977,19 +2977,19 @@ export class FloatingPetController {
         img.onerror = () => reject(new Error('decode failed'));
         img.onload = () => {
           const canvas = document.createElement('canvas');
-          canvas.width = 256;
-          canvas.height = 256;
+          canvas.width = 512;
+          canvas.height = 512;
           const ctx = canvas.getContext('2d');
           if (!ctx) {
             reject(new Error('no canvas context'));
             return;
           }
-          const maxDim = 232;
+          const maxDim = 480;
           const scale = Math.min(maxDim / img.width, maxDim / img.height);
           const nw = Math.max(1, Math.round(img.width * scale));
           const nh = Math.max(1, Math.round(img.height * scale));
-          ctx.clearRect(0, 0, 256, 256);
-          ctx.drawImage(img, Math.round((256 - nw) / 2), Math.round((256 - nh) / 2), nw, nh);
+          ctx.clearRect(0, 0, 512, 512);
+          ctx.drawImage(img, Math.round((512 - nw) / 2), Math.round((512 - nh) / 2), nw, nh);
           resolve(canvas.toDataURL('image/png'));
         };
         img.src = String(reader.result);
@@ -3195,7 +3195,7 @@ export class FloatingPetController {
 
   applyPetScale(scale?: number): number {
     const raw = typeof scale === 'number' && Number.isFinite(scale) ? scale : 1;
-    const clamped = Math.round(Math.max(0.75, Math.min(1.8, raw)) * 20) / 20;
+    const clamped = Math.round(Math.max(0.75, Math.min(2.2, raw)) * 20) / 20;
     this.petScale = clamped;
     if (this.wrapEl) {
       this.wrapEl.style.setProperty('--pet-scale', String(clamped));
