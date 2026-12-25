@@ -82,6 +82,8 @@ export interface FilterConfig {
   enableL2: boolean;
   /** Active companion pet avatar skin. */
   petSkin: PetSkinId;
+  /** Floating pet display scale multiplier (0.75 - 2.2, default 1.2). */
+  petScale?: number;
   /** Also click Bilibili's native "not interested" action when feeding a card. */
   syncNativeDislike: boolean;
   /** Show per-card scoring breakdown badges for debugging & tuning. */
@@ -100,6 +102,12 @@ export interface FilterConfig {
   enableAudioClap: boolean;
   /** Silently fetch & decode ~12s audio on 600ms card hover to warn before clicking in. */
   enableHoverAudioPreview: boolean;
+  /** Enable AI TTS / narrator voiceprint matching (built-in presets + user recorded voices). */
+  enableVoiceprintGuard: boolean;
+  /** Enable cross-platform pseudo-causal / chicken-soup slop rhetoric rules. */
+  enableSlopRhetoricGuard: boolean;
+  /** Per-preset severity overrides ('block' | 'penalty' | 'off') for built-in AI voiceprints. */
+  voiceprintPresetOverrides?: Record<string, 'block' | 'penalty' | 'off'>;
   /** Collapse/hide eaten cards (AI-blocked & ads) from DOM instead of showing overlay masks. Default false. */
   removeBlockedCards: boolean;
   /** Isolate semantic memory strictly per platform; when false (default), cross-platform anchors apply a -0.04 soft decay. */
@@ -113,6 +121,7 @@ export const DEFAULT_FILTER_CONFIG: FilterConfig = {
   inferenceTimeoutMs: 12000,
   enableL2: true,
   petSkin: 'pikachu',
+  petScale: 1.2,
   syncNativeDislike: true,
   debugMode: false,
   hideAds: true,
@@ -122,6 +131,9 @@ export const DEFAULT_FILTER_CONFIG: FilterConfig = {
   enableAudioStyleGuard: true,
   enableAudioClap: false,
   enableHoverAudioPreview: true,
+  enableVoiceprintGuard: true,
+  enableSlopRhetoricGuard: true,
+  voiceprintPresetOverrides: {},
   removeBlockedCards: false,
   isolatePlatformMemory: false,
 };

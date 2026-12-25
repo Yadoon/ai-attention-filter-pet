@@ -31,6 +31,9 @@ const MEDIA_HOST_SUFFIXES = [
   'hdslb.com',
   'bilivideo.com',
   'bilivideo.cn',
+  'bilivideo.net',
+  'akamaized.net',
+  'szbdyd.com',
   'xiaohongshu.com',
   'xhscdn.com',
   'douyin.com',
@@ -62,7 +65,7 @@ async function fetchMediaRangeAsBase64(
     try {
       const res = await fetch(url, {
         headers: { Range: `bytes=0-${capped - 1}` },
-        credentials: 'include',
+        credentials: 'omit',
         signal: controller.signal,
       });
       if (!res.ok && res.status !== 206) {
@@ -132,6 +135,10 @@ const MUTATING_TYPES = new Set([
   'RESTORE_VECTOR_WEIGHT',
   'ADD_BGM_FINGERPRINT',
   'REMOVE_BGM_FINGERPRINT',
+  'SET_BGM_SEVERITY',
+  'ADD_VOICEPRINT',
+  'REMOVE_VOICEPRINT',
+  'SET_VOICEPRINT_SEVERITY',
   'IMPORT_DATA',
 ]);
 
@@ -355,13 +362,19 @@ export default defineBackground(() => {
       'ADD_RULE',
       'REMOVE_RULE',
       'REMOVE_VECTOR',
+      'LIST_NEGATIVE_VECTORS',
       'PURGE_RETIRED_VECTORS',
       'RESTORE_VECTOR_WEIGHT',
       'EXPORT_DATA',
       'IMPORT_DATA',
       'ADD_BGM_FINGERPRINT',
       'REMOVE_BGM_FINGERPRINT',
+      'SET_BGM_SEVERITY',
       'MATCH_BGM_FINGERPRINT',
+      'ADD_VOICEPRINT',
+      'REMOVE_VOICEPRINT',
+      'SET_VOICEPRINT_SEVERITY',
+      'MATCH_VOICEPRINT',
     ]);
     if (!message || !validTypes.has(message.type)) return false;
 

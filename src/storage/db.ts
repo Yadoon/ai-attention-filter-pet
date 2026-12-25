@@ -52,11 +52,24 @@ export interface BgmFingerprintRecord {
   createdAt: number;
 }
 
+export interface VoiceprintRecord {
+  id: string;
+  label: string;
+  severity: 'block' | 'penalty';
+  embedder: 'dsp' | 'neural';
+  embedding: number[];
+  sampleCount: number;
+  sourceItemId?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export class PetDatabase extends Dexie {
   vectors!: EntityTable<VectorRecord, 'id'>;
   rules!: EntityTable<RuleRecord, 'id'>;
   stats!: EntityTable<DailyStatRecord, 'date'>;
   bgmFingerprints!: EntityTable<BgmFingerprintRecord, 'id'>;
+  voiceprints!: EntityTable<VoiceprintRecord, 'id'>;
 
   constructor() {
     super('AttentionFilterPetDB');
@@ -70,6 +83,13 @@ export class PetDatabase extends Dexie {
       rules: '++id, kind, value, [kind+value]',
       stats: 'date',
       bgmFingerprints: 'id, createdAt',
+    });
+    this.version(3).stores({
+      vectors: 'id, polarity, platform, itemId, createdAt, lastHitAt',
+      rules: '++id, kind, value, [kind+value]',
+      stats: 'date',
+      bgmFingerprints: 'id, createdAt',
+      voiceprints: 'id, createdAt, updatedAt',
     });
   }
 }

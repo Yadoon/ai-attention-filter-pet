@@ -2,6 +2,8 @@ import { DEFAULT_FILTER_CONFIG, type FilterConfig, type Platform } from '@/types
 import type {
   ExportDataResponse,
   ImportDataResponse,
+  ListNegativeVectorsResponse,
+  NegativeVectorSummary,
   PetDataBackup,
   PetStatus,
   RecentEatenEntry,
@@ -22,18 +24,26 @@ import {
   type CustomPetSkinRecord,
   type PetMood,
   type PetMotionStyle,
+  type PetPoseSet,
   type PetSkin,
   type PetSkinId,
 } from '@/ui/pet-skins';
 
 export interface FloatingPetOptions {
   platform?: Platform;
+  hideHomeQuickCapture?: boolean;
   onConfigPatch: (patch: Partial<FilterConfig>, rescan?: boolean) => void;
   onSkinChange: (skinId: PetSkinId) => void;
   onSyncNativeDislikeChange: (enabled: boolean) => void;
   onAddRule: (kind: 'keyword' | 'author_block', value: string) => Promise<void>;
   onRemoveRule: (id: number) => Promise<void>;
   onRemoveVector: (id: string) => Promise<void>;
+  onListNegativeVectors?: (params: {
+    query?: string;
+    sort?: 'recent' | 'hits';
+    offset?: number;
+    limit?: number;
+  }) => Promise<ListNegativeVectorsResponse>;
   onPurgeRetiredVectors: () => Promise<void>;
   onRestoreVector: (id: string) => Promise<void>;
   onRestoreStashedItem: (entry: RecentEatenEntry) => Promise<void>;
@@ -44,6 +54,13 @@ export interface FloatingPetOptions {
     onProgress: (pct: number) => void,
   ) => Promise<{ ok: boolean; message: string }>;
   onRemoveBgm: (id: string) => Promise<void>;
+  onSetBgmSeverity?: (id: string, severity: 'block' | 'penalty') => Promise<void>;
+  onCaptureVoiceprint?: (
+    severity: 'block' | 'penalty',
+    onProgress: (pct: number) => void,
+  ) => Promise<{ ok: boolean; message: string }>;
+  onSetVoiceprintSeverity?: (id: string, severity: 'block' | 'penalty' | 'off') => Promise<void>;
+  onRemoveVoiceprint?: (id: string) => Promise<void>;
   onRequestRefreshStatus: () => void;
   onExportData: () => Promise<ExportDataResponse>;
   onImportData: (data: PetDataBackup) => Promise<ImportDataResponse>;
@@ -868,8 +885,8 @@ const STYLES = `
   /* Floating Pet Button (Orb or Free-standing Mascot) */
   .pet-btn {
     position: relative;
-    width: 58px;
-    height: 58px;
+    width: calc(58px * var(--pet-scale, 1.2));
+    height: calc(58px * var(--pet-scale, 1.2));
     border-radius: 50%;
     border: 1.5px solid var(--orb-border, rgba(56, 189, 248, 0.45));
     background: var(--orb-bg, radial-gradient(circle at 30% 25%, #1e293b, #0f172a 75%));
@@ -896,8 +913,8 @@ const STYLES = `
   }
 
   .pet-btn.layout-mascot {
-    width: 96px;
-    height: 100px;
+    width: calc(96px * var(--pet-scale, 1.2));
+    height: calc(100px * var(--pet-scale, 1.2));
     border-radius: 0;
     border: none;
     background: transparent;
@@ -1141,6 +1158,156 @@ const STYLES = `
     animation: wavePulse 900ms ease-in-out 220ms infinite;
   }
 
+  .neg-bank-box {
+    background: var(--at-surface, #FFFDF8);
+    border: 1px solid var(--at-border, #E5D9C3);
+    border-radius: 10px;
+    padding: 7px 10px;
+  }
+
+  .neg-bank-head {
+    width: 100%;
+    border: none;
+    background: transparent;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--at-text, #3A2F26);
+    cursor: pointer;
+  }
+
+  .neg-bank-head-sub {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--at-muted, #857462);
+  }
+
+  .neg-bank-body {
+    margin-top: 8px;
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .neg-bank-body.open {
+    display: flex;
+  }
+
+  .neg-bank-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .neg-bank-search {
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 7px;
+    border: 1px solid var(--at-border, #E5D9C3);
+    background: var(--at-bg, #FAF5EB);
+    color: var(--at-text, #3A2F26);
+    font-size: 11px;
+    outline: none;
+  }
+
+  .neg-bank-search:focus {
+    border-color: var(--at-accent, #C27B3A);
+  }
+
+  .neg-bank-sort {
+    display: inline-flex;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .neg-bank-sort-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--at-muted, #857462);
+    font-size: 10px;
+    padding: 3px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .neg-bank-sort-btn.active {
+    border-color: var(--at-border, #E5D9C3);
+    background: var(--at-accent-soft, rgba(194, 123, 58, 0.14));
+    color: var(--at-accent, #C27B3A);
+    font-weight: 600;
+  }
+
+  .neg-bank-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 200px;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+
+  .neg-bank-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--at-border, #E5D9C3);
+    background: var(--at-bg, #FAF5EB);
+    font-size: 11px;
+    color: var(--at-text, #3A2F26);
+  }
+
+  .neg-bank-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .neg-bank-meta {
+    flex-shrink: 0;
+    font-size: 10px;
+    color: var(--at-muted, #857462);
+  }
+
+  .neg-bank-del {
+    flex-shrink: 0;
+    border: none;
+    background: transparent;
+    color: var(--at-muted, #857462);
+    font-size: 13px;
+    line-height: 1;
+    padding: 0 3px;
+    cursor: pointer;
+  }
+
+  .neg-bank-del:hover {
+    color: var(--at-danger, #C85A54);
+  }
+
+  .neg-bank-more {
+    border: 1px dashed var(--at-border, #E5D9C3);
+    background: transparent;
+    color: var(--at-muted, #857462);
+    font-size: 11px;
+    padding: 4px 8px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+
+  .neg-bank-more:hover {
+    border-color: var(--at-accent, #C27B3A);
+    color: var(--at-accent, #C27B3A);
+  }
+
   .mood-svg-listen .note-float {
     animation: noteBob 900ms ease-in-out infinite;
   }
@@ -1197,19 +1364,37 @@ const STYLES = `
   }
 
   .pet-face {
-    width: 36px;
-    height: 36px;
+    width: calc(36px * var(--pet-scale, 1.2));
+    height: calc(36px * var(--pet-scale, 1.2));
     pointer-events: none;
   }
 
   .pet-btn.layout-mascot .pet-face {
-    width: 100px;
-    height: 100px;
+    width: 100%;
+    height: 100%;
   }
 
   .pet-btn.layout-mascot .pet-sprite {
     filter: drop-shadow(0 5px 9px rgba(42, 28, 18, 0.24));
     transition: transform 120ms ease;
+  }
+
+  /* Anchor the torso, since the tail alternates sides in these PNGs.
+     Keep translate independent of the existing mood transforms. */
+  .pet-btn.skin-pikachu .pet-sprite[src$="/pikachu-listening.png"] {
+    translate: -8% 0;
+  }
+
+  .pet-btn.skin-pikachu .pet-sprite:is([src$="/pikachu-idle.png"], [src$="/pikachu-curious.png"], [src$="/pikachu-happy.png"]) {
+    translate: 8% 0;
+  }
+
+  .pet-btn.skin-pikachu .pet-sprite[src$="/pikachu-disgusted.png"] {
+    translate: 4% 0;
+  }
+
+  .pet-btn.skin-pikachu .pet-sprite[src$="/pikachu-sleeping.png"] {
+    translate: 0 10%;
   }
 
   .pet-btn.inhale-left .pet-visual {
@@ -1333,9 +1518,13 @@ export class FloatingPetController {
   private customPetNameInput: HTMLInputElement | null = null;
   private customPetPaletteSelect: HTMLSelectElement | null = null;
   private customPetMotionSelect: HTMLSelectElement | null = null;
+  private petScaleInput: HTMLInputElement | null = null;
+  private petScaleValEl: HTMLSpanElement | null = null;
+  private petScale = 1.2;
   private customPetExportBtn: HTMLButtonElement | null = null;
   private customPetMsgEl: HTMLDivElement | null = null;
   private pendingCustomImageUrl = '';
+  private pendingCustomPoses: Partial<PetPoseSet> | undefined = undefined;
   private rulesListEl: HTMLDivElement | null = null;
   private posSectionEl: HTMLDivElement | null = null;
   private posListEl: HTMLDivElement | null = null;
@@ -1371,6 +1560,19 @@ export class FloatingPetController {
   private isolatePlatformInput: HTMLInputElement | null = null;
   private backupMsgEl: HTMLDivElement | null = null;
   private importInputEl: HTMLInputElement | null = null;
+  private negBankCountEl: HTMLSpanElement | null = null;
+  private negBankToggleSubEl: HTMLSpanElement | null = null;
+  private negBankBodyEl: HTMLDivElement | null = null;
+  private negBankListEl: HTMLDivElement | null = null;
+  private negBankSearchEl: HTMLInputElement | null = null;
+  private negBankMoreBtn: HTMLButtonElement | null = null;
+  private negBankOpen = false;
+  private negBankQuery = '';
+  private negBankSort: 'recent' | 'hits' = 'recent';
+  private negBankItems: NegativeVectorSummary[] = [];
+  private negBankTotal = 0;
+  private negBankHasMore = false;
+  private negBankSearchTimer: number | null = null;
 
   private activeSkin: PetSkin = getPetSkin(DEFAULT_PET_SKIN_ID);
   private moodValue: PetMood = 'idle';
@@ -1446,7 +1648,7 @@ export class FloatingPetController {
               <div class="stat-num sky" data-role="eaten">0</div>
               <div class="stat-label">今日藏进小窝</div>
             </div>
-            <div class="stat-card">
+            <div class="stat-card" data-role="neg-stat-card" style="cursor:pointer" title="点击展开管理已投喂样本">
               <div class="stat-num rose" data-role="neg">0</div>
               <div class="stat-label">偏好样本库</div>
             </div>
@@ -1456,56 +1658,49 @@ export class FloatingPetController {
             </div>
           </div>
 
-          <div class="growth-card">
-            <div class="growth-head">
-              <span class="growth-lv">
-                <span class="growth-lv-pill" data-role="growth-lv">Lv.1</span>
-                <span>绒团鸮 1→6 图鉴</span>
-              </span>
-              <span class="growth-meta" data-role="growth-meta">已点亮 0/6 · 点头像可换肤</span>
+          ${
+            this.options.onListNegativeVectors
+              ? `<div class="neg-bank-box" data-role="neg-bank-box">
+            <button type="button" class="neg-bank-head" data-role="neg-bank-toggle">
+              <span>已投喂样本（<span data-role="neg-bank-count">0</span>）</span>
+              <span class="neg-bank-head-sub" data-role="neg-bank-sub">搜索 / 管理 ▾</span>
+            </button>
+            <div class="neg-bank-body" data-role="neg-bank-body">
+              <div class="neg-bank-controls">
+                <input type="text" class="neg-bank-search" data-role="neg-bank-search" placeholder="搜索标题 / UP主…" />
+                <div class="neg-bank-sort">
+                  <button type="button" class="neg-bank-sort-btn active" data-neg-sort="recent">最近</button>
+                  <button type="button" class="neg-bank-sort-btn" data-neg-sort="hits">常拦</button>
+                </div>
+              </div>
+              <div class="neg-bank-list" data-role="neg-bank-list">
+                <span class="empty-hint">暂无已投喂样本</span>
+              </div>
+              <button type="button" class="neg-bank-more" data-role="neg-bank-more" style="display:none">加载更多</button>
             </div>
-            <div class="growth-bar">
-              <div class="growth-fill" data-role="growth-fill" style="width: 8%"></div>
-            </div>
-            <div class="evo-grid" data-role="evo-grid"></div>
-          </div>
+          </div>`
+              : ''
+          }
 
-          <label class="toggle-row" data-only-platform="bilibili">
-            <span>顺手藏起推广卡片</span>
-            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.hideAds ? 'checked' : ''} data-role="hide-ads" />
-          </label>
-
-          <label class="toggle-row" data-only-platform="bilibili">
-            <span>顺手藏起直播 / 番剧 / 课堂 / 游戏卡片</span>
-            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.hideFloorCards ? 'checked' : ''} data-role="hide-floor" />
-          </label>
-
-          <label class="toggle-row">
-            <span>音轨防洗脑守卫（鼓点 / 循环 / 滥用BGM）</span>
-            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableAudioStyleGuard ? 'checked' : ''} data-role="audio-guard" />
-          </label>
-
-          <div class="slider-box" style="padding:8px 10px">
+          ${
+            this.options.hideHomeQuickCapture || this.options.platform === 'xiaohongshu'
+              ? ''
+              : `<div class="slider-box" style="padding:8px 10px">
             <div class="section-title" style="margin-bottom:6px">
-              <span>把当前视频配乐收进小窝</span>
-              <span style="font-weight:400;font-size:10px">采样 4 秒</span>
+              <span>当前视频快捷采样</span>
+              <span style="font-weight:400;font-size:10px">采样 4 秒 · 记入记忆库</span>
             </div>
             <div class="backup-row">
-              <button type="button" class="backup-btn" data-role="bgm-quick-block" style="border-color:var(--at-danger);color:var(--at-danger)" title="采样 4 秒把这段配乐收进小窝，以后听到会捂耳提醒">收进小窝（4秒）</button>
-              <button type="button" class="backup-btn" data-role="bgm-quick-penalty" style="border-color:var(--at-accent);color:var(--at-accent)" title="给这段高频配乐记一笔，结合标题或强鼓点温和提醒">记一笔（4秒）</button>
+              <button type="button" class="backup-btn" data-role="bgm-quick-block" style="border-color:var(--at-danger);color:var(--at-danger)" title="采样 4 秒把这段配乐收进小窝，以后听到会捂耳提醒">记 BGM · 强拦</button>
+              <button type="button" class="backup-btn" data-role="bgm-quick-penalty" style="border-color:var(--at-accent);color:var(--at-accent)" title="给这段高频配乐记一笔，结合标题或强鼓点温和提醒">记 BGM · 降权</button>
+            </div>
+            <div class="backup-row" style="margin-top:6px">
+              <button type="button" class="backup-btn" data-role="voice-quick-block" style="border-color:var(--at-danger);color:var(--at-danger)" title="采样 4.5 秒记住当前 AI 解说音色（见声就杀）">记 AI 音色 · 强拦</button>
+              <button type="button" class="backup-btn" data-role="voice-quick-penalty" style="border-color:var(--at-accent);color:var(--at-accent)" title="采样 4.5 秒记住当前 AI 音色（配合伪因果话术联合屏蔽）">记 AI 音色 · 联合</button>
             </div>
             <div class="backup-msg" data-role="bgm-quick-msg"></div>
-          </div>
-
-          <label class="toggle-row" data-only-platform="bilibili">
-            <span>悬停卡片静默试听预警</span>
-            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableHoverAudioPreview ? 'checked' : ''} data-role="hover-audio" />
-          </label>
-
-          <label class="toggle-row" data-only-platform="bilibili">
-            <span>直接收走已藏卡片（无遮罩补位）</span>
-            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.removeBlockedCards ? 'checked' : ''} data-role="remove-blocked" />
-          </label>
+          </div>`
+          }
 
           <div>
             <div class="section-title">
@@ -1525,7 +1720,7 @@ export class FloatingPetController {
           </div>
         </div>
 
-        <!-- Tab 2: 记忆（v4 体检、白库、黑名单、音轨指纹） -->
+        <!-- Tab 2: 记忆（体检、AI 音色声纹库、BGM 音轨库、黑名单、白库） -->
         <div class="tab-pane" data-pane="memory">
           <div class="slider-box" style="padding:8px 10px">
             <div class="section-title" style="margin-bottom:4px">
@@ -1534,6 +1729,26 @@ export class FloatingPetController {
             </div>
             <div class="empty-hint" data-role="mem-health-summary" style="color:var(--at-text);line-height:1.5">长期慢记忆 0 · 短期快记忆 0 · 软遗忘 0 · 已退役 0</div>
             <div class="cloud" data-role="mem-evicted-list" style="margin-top:4px;display:none"></div>
+          </div>
+
+          <div>
+            <div class="section-title">
+              <span>AI 音色声纹库</span>
+              <span style="font-weight:400;font-size:10px">联合=配话术拦 · 强拦=见声就杀</span>
+            </div>
+            <div data-role="voiceprint-list" style="display:flex;flex-direction:column;gap:5px;max-height:165px;overflow-y:auto;padding-right:2px"></div>
+          </div>
+
+          <div>
+            <div class="section-title">
+              <span>小窝配乐集（BGM 指纹）</span>
+              <span style="font-weight:400;font-size:10px">联合=配标题/鼓点拦 · 强拦=直接拦</span>
+            </div>
+            <div data-role="bgm-list" style="display:flex;flex-direction:column;gap:5px;max-height:140px;overflow-y:auto;padding-right:2px">
+              <span class="empty-hint">暂无已收录 BGM（已内置 Sold Out 等常见滥用歌名）</span>
+            </div>
+            <div class="backup-msg" data-role="bgm-msg"></div>
+            <div class="empty-hint" data-role="audio-diag" style="margin-top:4px;line-height:1.4;font-family:ui-monospace,monospace"></div>
           </div>
 
           <div data-role="pos-section" style="display:none">
@@ -1551,36 +1766,42 @@ export class FloatingPetController {
               <span class="empty-hint">暂无自定义屏蔽词</span>
             </div>
           </div>
-
-          <div>
-            <div class="section-title"><span>小窝配乐集（收进小窝 / 记一笔）</span></div>
-            <div class="backup-row" style="margin-bottom:6px">
-              <button type="button" class="backup-btn" data-role="bgm-capture-btn" style="border-color:var(--at-danger);color:var(--at-danger)">收进小窝（4秒）</button>
-              <button type="button" class="backup-btn" data-role="bgm-penalty-btn" style="border-color:var(--at-accent);color:var(--at-accent)">记一笔（4秒）</button>
-            </div>
-            <label class="toggle-row" style="margin-bottom:6px">
-              <span>音频大模型 CLAP（风格泛化 · <span data-role="clap-status" style="color:var(--at-muted)">未开启</span>）</span>
-              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableAudioClap ? 'checked' : ''} data-role="audio-clap" />
-            </label>
-            <div class="cloud" data-role="bgm-list">
-              <span class="empty-hint">暂无已收录 BGM（已内置 Sold Out 等常见滥用歌名）</span>
-            </div>
-            <div class="backup-msg" data-role="bgm-msg"></div>
-            <div class="empty-hint" data-role="audio-diag" style="margin-top:4px;line-height:1.4;font-family:ui-monospace,monospace"></div>
-          </div>
         </div>
 
-        <!-- Tab 3: 设置（主题包、阈值滑块、云同步） -->
+        <!-- Tab 3: 设置（外观与图鉴、守卫开关、灵敏度滑块、云同步） -->
         <div class="tab-pane" data-pane="settings">
+          <div class="growth-card">
+            <div class="growth-head">
+              <span class="growth-lv">
+                <span class="growth-lv-pill" data-role="growth-lv">Lv.1</span>
+                <span>绒团鸮 1→6 图鉴</span>
+              </span>
+              <span class="growth-meta" data-role="growth-meta">已点亮 0/6 · 点头像可换肤</span>
+            </div>
+            <div class="growth-bar">
+              <div class="growth-fill" data-role="growth-fill" style="width: 8%"></div>
+            </div>
+            <div class="evo-grid" data-role="evo-grid"></div>
+          </div>
+
           <div>
             <div class="section-title"><span>宠物主题包</span></div>
             <div class="skin-picker" data-role="skin-picker">
               ${skinButtonsHtml}
             </div>
+            <div class="slider-box" style="margin-top:8px">
+              <div class="section-title" style="margin-bottom:4px">
+                <span>桌宠缩放大小</span>
+                <span data-role="pet-scale-val" style="color:var(--at-accent);font-family:monospace">120%</span>
+              </div>
+              <input type="range" min="0.75" max="2.2" step="0.05" value="1.2" data-role="pet-scale" />
+              <div class="empty-hint" style="margin-top:4px;font-size:10px">75%–220% 高清缩放 · 悬停桌宠按住 Alt + 滚轮微调</div>
+            </div>
+
             <div class="custom-pet-bar">
-              <button type="button" class="backup-btn" style="flex:1" data-role="custom-pet-pick">+ 导入我的宠物（PNG / JSON）</button>
+              <button type="button" class="backup-btn" style="flex:1" data-role="custom-pet-pick">+ 导入宠物（多图 / GIF / JSON）</button>
               <button type="button" class="backup-btn" style="display:none" data-role="custom-pet-export">导出主题包</button>
-              <input type="file" accept="image/png,image/webp,image/jpeg,application/json,.json" style="display:none" data-role="custom-pet-file" />
+              <input type="file" multiple accept="image/png,image/webp,image/gif,image/jpeg,application/json,.json" style="display:none" data-role="custom-pet-file" />
             </div>
             <div class="custom-pet-editor" data-role="custom-pet-editor">
               <div class="custom-pet-row">
@@ -1608,6 +1829,58 @@ export class FloatingPetController {
             <div class="backup-msg" data-role="custom-pet-msg"></div>
           </div>
 
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <div class="section-title" style="margin-bottom:0"><span>卡片净化</span></div>
+            <label class="toggle-row" data-only-platform="bilibili">
+              <span>顺手藏起推广卡片</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.hideAds ? 'checked' : ''} data-role="hide-ads" />
+            </label>
+            <label class="toggle-row" data-only-platform="bilibili">
+              <span>顺手藏起直播 / 番剧 / 课堂 / 游戏卡片</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.hideFloorCards ? 'checked' : ''} data-role="hide-floor" />
+            </label>
+            <label class="toggle-row" data-only-platform="bilibili">
+              <span>直接收走已藏卡片（无遮罩补位）</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.removeBlockedCards ? 'checked' : ''} data-role="remove-blocked" />
+            </label>
+            <label class="toggle-row" data-only-platform="bilibili">
+              <span>投喂时同步点 B 站「不感兴趣」</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.syncNativeDislike ? 'checked' : ''} data-role="sync-dislike" />
+            </label>
+            <label class="toggle-row" data-only-platform="bilibili">
+              <span>自动跳过恰饭片段（SponsorBlock）</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSponsorBlock ? 'checked' : ''} data-role="sponsor-block" />
+            </label>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <div class="section-title" style="margin-bottom:0"><span>听觉与话术守卫</span></div>
+            <label class="toggle-row">
+              <span>AI 合成音色声纹守卫（含 9 个预置）</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableVoiceprintGuard ? 'checked' : ''} data-role="voiceprint-guard" />
+            </label>
+            <label class="toggle-row">
+              <span>伪因果 / 鸡汤车轱辘话修辞规则</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSlopRhetoricGuard ? 'checked' : ''} data-role="slop-rhetoric-guard" />
+            </label>
+            <label class="toggle-row">
+              <span>音轨防洗脑守卫（鼓点 / 循环 / 滥用BGM）</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableAudioStyleGuard ? 'checked' : ''} data-role="audio-guard" />
+            </label>
+            <label class="toggle-row" data-only-platform="bilibili">
+              <span>悬停卡片静默试听预警</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableHoverAudioPreview ? 'checked' : ''} data-role="hover-audio" />
+            </label>
+            <label class="toggle-row">
+              <span>音频大模型 CLAP（风格泛化 · <span data-role="clap-status" style="color:var(--at-muted)">未开启</span>）</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableAudioClap ? 'checked' : ''} data-role="audio-clap" />
+            </label>
+            <label class="toggle-row">
+              <span>外显特征融合（软广话术 / 互动率 / 博主信号）</span>
+              <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSignalFusion ? 'checked' : ''} data-role="signal-fusion" />
+            </label>
+          </div>
+
           <div class="slider-box">
             <div class="section-title" style="margin-bottom:4px">
               <span>语义收纳灵敏度（越低越容易收进小窝）</span>
@@ -1627,21 +1900,6 @@ export class FloatingPetController {
             </div>
             <input type="range" min="0.45" max="0.90" step="0.01" value="${DEFAULT_FILTER_CONFIG.positiveMinSim}" data-role="pos-min" />
           </div>
-
-          <label class="toggle-row" data-only-platform="bilibili">
-            <span>投喂时同步点 B 站「不感兴趣」</span>
-            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.syncNativeDislike ? 'checked' : ''} data-role="sync-dislike" />
-          </label>
-
-          <label class="toggle-row">
-            <span>外显特征融合（软广话术 / 互动率 / 博主信号）</span>
-            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSignalFusion ? 'checked' : ''} data-role="signal-fusion" />
-          </label>
-
-          <label class="toggle-row" data-only-platform="bilibili">
-            <span>自动跳过恰饭片段（SponsorBlock）</span>
-            <input type="checkbox" ${DEFAULT_FILTER_CONFIG.enableSponsorBlock ? 'checked' : ''} data-role="sponsor-block" />
-          </label>
 
           <label class="toggle-row">
             <span>各平台独立记忆（关闭则跨平台 -0.04 柔和共享）</span>
@@ -1678,6 +1936,7 @@ export class FloatingPetController {
         <div class="pet-dock-actions">
           <button type="button" class="pet-dock-btn danger" data-role="pet-dock-block" title="采样 4 秒把这段配乐收进小窝，以后听到会捂耳提醒">🎵 收进小窝</button>
           <button type="button" class="pet-dock-btn accent" data-role="pet-dock-penalty" title="给这段高频配乐记一笔，温和提醒">🔖 记一笔</button>
+          <button type="button" class="pet-dock-btn danger" data-role="pet-dock-voice" title="采样 4.5 秒记住当前 AI 解说音色，以后听到直接提醒">记 AI 音色</button>
         </div>
       </div>
 
@@ -1715,6 +1974,67 @@ export class FloatingPetController {
     this.statEatenEl = shadow.querySelector('[data-role="eaten"]');
     this.statNegEl = shadow.querySelector('[data-role="neg"]');
     this.statPosEl = shadow.querySelector('[data-role="pos"]');
+    this.negBankCountEl = shadow.querySelector('[data-role="neg-bank-count"]');
+    this.negBankToggleSubEl = shadow.querySelector('[data-role="neg-bank-sub"]');
+    this.negBankBodyEl = shadow.querySelector('[data-role="neg-bank-body"]');
+    this.negBankListEl = shadow.querySelector('[data-role="neg-bank-list"]');
+    this.negBankSearchEl = shadow.querySelector('[data-role="neg-bank-search"]');
+    this.negBankMoreBtn = shadow.querySelector('[data-role="neg-bank-more"]');
+
+    const toggleNegBank = () => {
+      if (!this.negBankBodyEl || !this.options.onListNegativeVectors) return;
+      this.negBankOpen = !this.negBankOpen;
+      this.negBankBodyEl.classList.toggle('open', this.negBankOpen);
+      if (this.negBankToggleSubEl) {
+        this.negBankToggleSubEl.textContent = this.negBankOpen ? '收起 ▴' : '搜索 / 管理 ▾';
+      }
+      if (this.negBankOpen) {
+        void this.loadNegativeBank(true);
+      }
+    };
+    shadow
+      .querySelector<HTMLButtonElement>('[data-role="neg-bank-toggle"]')
+      ?.addEventListener('click', toggleNegBank);
+    shadow
+      .querySelector<HTMLElement>('[data-role="neg-stat-card"]')
+      ?.addEventListener('click', () => {
+        if (!this.negBankOpen) toggleNegBank();
+        this.negBankSearchEl?.focus();
+      });
+    this.negBankSearchEl?.addEventListener('input', () => {
+      this.negBankQuery = this.negBankSearchEl?.value.trim() ?? '';
+      if (this.negBankSearchTimer !== null) window.clearTimeout(this.negBankSearchTimer);
+      this.negBankSearchTimer = window.setTimeout(() => {
+        this.negBankSearchTimer = null;
+        void this.loadNegativeBank(true);
+      }, 180);
+    });
+    const sortBtns = shadow.querySelectorAll<HTMLButtonElement>('[data-neg-sort]');
+    sortBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextSort = btn.dataset.negSort === 'hits' ? 'hits' : 'recent';
+        if (nextSort === this.negBankSort) return;
+        this.negBankSort = nextSort;
+        sortBtns.forEach((b) => b.classList.toggle('active', b === btn));
+        void this.loadNegativeBank(true);
+      });
+    });
+    this.negBankMoreBtn?.addEventListener('click', () => {
+      void this.loadNegativeBank(false);
+    });
+    this.negBankListEl?.addEventListener('click', (event) => {
+      const delBtn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>(
+        '[data-del-neg-vec]',
+      );
+      const id = delBtn?.dataset.delNegVec;
+      if (!id) return;
+      delBtn.disabled = true;
+      void this.options.onRemoveVector(id).then(() => {
+        this.negBankItems = this.negBankItems.filter((item) => item.id !== id);
+        this.negBankTotal = Math.max(0, this.negBankTotal - 1);
+        this.renderNegativeBank();
+      });
+    });
     this.growthLvEl = shadow.querySelector('[data-role="growth-lv"]');
     this.growthMetaEl = shadow.querySelector('[data-role="growth-meta"]');
     this.growthFillEl = shadow.querySelector('[data-role="growth-fill"]');
@@ -1731,6 +2051,8 @@ export class FloatingPetController {
     this.posMinSimInput = shadow.querySelector('[data-role="pos-min"]');
     this.posMinSimValEl = shadow.querySelector('[data-role="pos-min-val"]');
     this.skinPickerEl = shadow.querySelector('[data-role="skin-picker"]');
+    this.petScaleInput = shadow.querySelector('[data-role="pet-scale"]');
+    this.petScaleValEl = shadow.querySelector('[data-role="pet-scale-val"]');
     this.customPetFileInput = shadow.querySelector('[data-role="custom-pet-file"]');
     this.customPetEditorEl = shadow.querySelector('[data-role="custom-pet-editor"]');
     this.customPetPreviewEl = shadow.querySelector('[data-role="custom-pet-preview"]');
@@ -1810,10 +2132,19 @@ export class FloatingPetController {
     });
 
     this.bgmListEl?.addEventListener('click', (event) => {
-      const delBtn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-del-bgm]');
-      const id = delBtn?.dataset.delBgm;
-      if (!id) return;
-      void this.options.onRemoveBgm(id);
+      const target = event.target as HTMLElement | null;
+      const delBtn = target?.closest<HTMLButtonElement>('[data-del-bgm]');
+      const delId = delBtn?.dataset.delBgm;
+      if (delId) {
+        void this.options.onRemoveBgm(delId);
+        return;
+      }
+      const setBtn = target?.closest<HTMLButtonElement>('[data-set-bgm]');
+      const bgmId = setBtn?.dataset.setBgm;
+      const next = setBtn?.dataset.bgmNext as 'block' | 'penalty' | undefined;
+      if (bgmId && next && this.options.onSetBgmSeverity) {
+        void this.options.onSetBgmSeverity(bgmId, next);
+      }
     });
 
     const bgmButtons = () =>
@@ -1886,6 +2217,83 @@ export class FloatingPetController {
     this.petDockPenaltyBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
       runBgmCapture('penalty');
+    });
+
+    const petDockVoiceBtn = shadow.querySelector<HTMLButtonElement>('[data-role="pet-dock-voice"]');
+    const voiceQuickBlockBtn = shadow.querySelector<HTMLButtonElement>('[data-role="voice-quick-block"]');
+    const voiceQuickPenaltyBtn = shadow.querySelector<HTMLButtonElement>('[data-role="voice-quick-penalty"]');
+    const voiceGuardInput = shadow.querySelector<HTMLInputElement>('[data-role="voiceprint-guard"]');
+    const slopRhetoricInput = shadow.querySelector<HTMLInputElement>('[data-role="slop-rhetoric-guard"]');
+    const voiceprintListEl = shadow.querySelector<HTMLElement>('[data-role="voiceprint-list"]');
+
+    voiceGuardInput?.addEventListener('change', () => {
+      this.options.onConfigPatch({ enableVoiceprintGuard: voiceGuardInput.checked }, false);
+    });
+    slopRhetoricInput?.addEventListener('change', () => {
+      this.options.onConfigPatch({ enableSlopRhetoricGuard: slopRhetoricInput.checked }, true);
+    });
+
+    const runVoiceCapture = (severity: 'block' | 'penalty', triggerBtn?: HTMLButtonElement | null) => {
+      if (!this.options.onCaptureVoiceprint) return;
+      const allBtns = [petDockVoiceBtn, voiceQuickBlockBtn, voiceQuickPenaltyBtn].filter(
+        (b): b is HTMLButtonElement => Boolean(b),
+      );
+      if (allBtns.some((b) => b.disabled)) return;
+      for (const b of allBtns) b.disabled = true;
+      const origLabel = triggerBtn?.textContent ?? '';
+      this.petQuickDockEl?.classList.add('busy');
+      if (triggerBtn) triggerBtn.textContent = '听声中 0%';
+      setBgmStatusMsg('正在采样当前 AI 人声 0%…', false);
+      void this.options
+        .onCaptureVoiceprint(severity, (pct) => {
+          if (triggerBtn) triggerBtn.textContent = `听声中 ${pct}%`;
+          setBgmStatusMsg(`正在采样当前 AI 人声 ${pct}%…`, false);
+        })
+        .then((res) => {
+          setBgmStatusMsg(res.message, !res.ok);
+          if (triggerBtn) triggerBtn.textContent = res.ok ? '✓ 已记音色' : '× 失败';
+          this.petQuickDockEl?.classList.add('flash');
+          window.setTimeout(() => {
+            this.petQuickDockEl?.classList.remove('flash');
+            if (triggerBtn && origLabel) triggerBtn.textContent = origLabel;
+          }, 2200);
+        })
+        .finally(() => {
+          this.petQuickDockEl?.classList.remove('busy');
+          for (const b of allBtns) b.disabled = false;
+        });
+    };
+
+    if (!this.options.onCaptureVoiceprint) {
+      if (petDockVoiceBtn) petDockVoiceBtn.style.display = 'none';
+      if (voiceQuickBlockBtn) voiceQuickBlockBtn.style.display = 'none';
+      if (voiceQuickPenaltyBtn) voiceQuickPenaltyBtn.style.display = 'none';
+    } else {
+      petDockVoiceBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        runVoiceCapture('block', petDockVoiceBtn);
+      });
+      voiceQuickBlockBtn?.addEventListener('click', () =>
+        runVoiceCapture('block', voiceQuickBlockBtn),
+      );
+      voiceQuickPenaltyBtn?.addEventListener('click', () =>
+        runVoiceCapture('penalty', voiceQuickPenaltyBtn),
+      );
+    }
+
+    voiceprintListEl?.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      const delId = target?.closest<HTMLElement>('[data-del-vp]')?.dataset.delVp;
+      if (delId && this.options.onRemoveVoiceprint) {
+        void this.options.onRemoveVoiceprint(delId);
+        return;
+      }
+      const btnEl = target?.closest<HTMLElement>('[data-set-vp]');
+      const vpId = btnEl?.dataset.setVp;
+      const next = btnEl?.dataset.vpNext as 'block' | 'penalty' | 'off' | undefined;
+      if (vpId && next && this.options.onSetVoiceprintSeverity) {
+        void this.options.onSetVoiceprintSeverity(vpId, next);
+      }
     });
 
     this.syncDislikeInput?.addEventListener('change', () => {
@@ -2010,16 +2418,44 @@ export class FloatingPetController {
       this.customPetFileInput?.click();
     });
 
+    this.petScaleInput?.addEventListener('input', () => {
+      const next = Number(this.petScaleInput?.value ?? 1.2);
+      this.applyPetScale(next);
+    });
+    this.petScaleInput?.addEventListener('change', () => {
+      const next = this.applyPetScale(Number(this.petScaleInput?.value ?? 1.2));
+      this.options.onConfigPatch({ petScale: next }, false);
+    });
+
+    // Quick resize gesture: Alt + scroll wheel while hovering over the pet.
+    let wheelSaveTimer: number | null = null;
+    this.petBtnEl?.addEventListener(
+      'wheel',
+      (e) => {
+        if (!e.altKey) return;
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.1 : -0.1;
+        const next = this.applyPetScale(this.petScale + delta);
+        if (wheelSaveTimer !== null) window.clearTimeout(wheelSaveTimer);
+        wheelSaveTimer = window.setTimeout(() => {
+          wheelSaveTimer = null;
+          this.options.onConfigPatch({ petScale: next }, false);
+        }, 280);
+      },
+      { passive: false },
+    );
+
     this.customPetFileInput?.addEventListener('change', () => {
-      const file = this.customPetFileInput?.files?.[0];
-      if (!file) return;
-      void this.handleCustomPetFileSelected(file).finally(() => {
+      const files = Array.from(this.customPetFileInput?.files ?? []);
+      if (files.length === 0) return;
+      void this.handleCustomPetFilesSelected(files).finally(() => {
         if (this.customPetFileInput) this.customPetFileInput.value = '';
       });
     });
 
     customCancelBtn?.addEventListener('click', () => {
       this.pendingCustomImageUrl = '';
+      this.pendingCustomPoses = undefined;
       this.customPetEditorEl?.classList.remove('open');
       if (this.customPetMsgEl) this.customPetMsgEl.textContent = '';
     });
@@ -2031,20 +2467,27 @@ export class FloatingPetController {
         (this.customPetPaletteSelect?.value as CustomPalettePresetId | undefined) ?? 'warm-paper';
       const motionStyle =
         (this.customPetMotionSelect?.value as PetMotionStyle | undefined) ?? 'bouncy';
+      const poses = this.pendingCustomPoses;
+      const poseCount = poses ? Object.values(poses).filter(Boolean).length : 1;
       const record: CustomPetSkinRecord = {
         id: `custom:${Date.now()}`,
         name,
         palette,
         motionStyle,
         imageDataUrl: this.pendingCustomImageUrl,
+        poses,
         createdAt: Date.now(),
       };
       this.pendingCustomImageUrl = '';
+      this.pendingCustomPoses = undefined;
       this.customPetEditorEl?.classList.remove('open');
       void this.options.onSaveCustomSkin(record).then(() => {
         if (this.customPetMsgEl) {
           this.customPetMsgEl.classList.remove('error');
-          this.customPetMsgEl.textContent = `已导入并切换到「${name}」`;
+          this.customPetMsgEl.textContent =
+            poseCount > 1
+              ? `已导入并切换到「${name}」（${poseCount} 动作）`
+              : `已导入并切换到「${name}」`;
         }
       });
     });
@@ -2054,11 +2497,12 @@ export class FloatingPetController {
       const rec = getCustomPetSkinRecords().find((r) => r.id === this.activeSkin.id);
       if (!rec) return;
       const payload = {
-        schema: 'at-pet-theme-pack/v1',
+        schema: 'at-pet-theme-pack/v2',
         name: rec.name,
         palette: rec.palette,
         motionStyle: rec.motionStyle,
         imageDataUrl: rec.imageDataUrl,
+        ...(rec.poses ? { poses: rec.poses } : {}),
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -2373,20 +2817,46 @@ export class FloatingPetController {
     }, durationMs);
   }
 
-  private async handleCustomPetFileSelected(file: File): Promise<void> {
+  private async handleCustomPetFilesSelected(files: File[]): Promise<void> {
     if (this.customPetMsgEl) {
       this.customPetMsgEl.classList.remove('error');
       this.customPetMsgEl.textContent = '';
     }
-    if (file.name.toLowerCase().endsWith('.json') || file.type === 'application/json') {
+    const first = files[0];
+    if (!first) return;
+
+    if (
+      files.length === 1 &&
+      (first.name.toLowerCase().endsWith('.json') || first.type === 'application/json')
+    ) {
       try {
-        const text = await file.text();
+        const text = await first.text();
         const parsed = JSON.parse(text) as Partial<CustomPetSkinRecord> & { schema?: string };
-        if (
-          typeof parsed.imageDataUrl !== 'string' ||
-          !parsed.imageDataUrl.startsWith('data:image/')
-        ) {
-          throw new Error('JSON 中缺少有效的宠物图片数据');
+        const cleanPoses: Partial<PetPoseSet> = {};
+        if (parsed.poses && typeof parsed.poses === 'object') {
+          const slots: Array<keyof PetPoseSet> = [
+            'idle',
+            'curious',
+            'happy',
+            'turn',
+            'listening',
+            'disgusted',
+            'sleeping',
+          ];
+          for (const slot of slots) {
+            const val = parsed.poses[slot];
+            if (typeof val === 'string' && val.startsWith('data:image/')) {
+              cleanPoses[slot] = val;
+            }
+          }
+        }
+        const idleUrl =
+          cleanPoses.idle ||
+          (typeof parsed.imageDataUrl === 'string' && parsed.imageDataUrl.startsWith('data:image/')
+            ? parsed.imageDataUrl
+            : '');
+        if (!idleUrl) {
+          throw new Error('JSON 中缺少有效的宠物图片数据（imageDataUrl 或 poses.idle）');
         }
         const palette: CustomPalettePresetId =
           parsed.palette && parsed.palette in CUSTOM_PALETTE_PRESETS
@@ -2396,18 +2866,23 @@ export class FloatingPetController {
           parsed.motionStyle === 'floaty' || parsed.motionStyle === 'calm'
             ? parsed.motionStyle
             : 'bouncy';
-        const name = (parsed.name ?? file.name.replace(/\.json$/i, '')).trim().slice(0, 12) || '自制宠物';
+        const name = (parsed.name ?? first.name.replace(/\.json$/i, '')).trim().slice(0, 12) || '自制宠物';
+        const poseKeys = Object.keys(cleanPoses);
         const record: CustomPetSkinRecord = {
           id: `custom:${Date.now()}`,
           name,
           palette,
           motionStyle,
-          imageDataUrl: parsed.imageDataUrl,
+          imageDataUrl: idleUrl,
+          poses: poseKeys.length > 0 ? { ...cleanPoses, idle: idleUrl } : undefined,
           createdAt: Date.now(),
         };
         await this.options.onSaveCustomSkin(record);
         if (this.customPetMsgEl) {
-          this.customPetMsgEl.textContent = `已导入主题包「${name}」`;
+          this.customPetMsgEl.textContent =
+            poseKeys.length > 1
+              ? `已导入主题包「${name}」（${poseKeys.length} 动作）`
+              : `已导入主题包「${name}」`;
         }
       } catch (err) {
         if (this.customPetMsgEl) {
@@ -2420,22 +2895,80 @@ export class FloatingPetController {
     }
 
     try {
-      const dataUrl = await this.resizeImageTo256Png(file);
-      this.pendingCustomImageUrl = dataUrl;
-      if (this.customPetPreviewEl) this.customPetPreviewEl.src = dataUrl;
+      const inferPoseSlot = (filename: string): keyof PetPoseSet | null => {
+        const lower = filename.toLowerCase();
+        if (/(sleep|nap|zzz|rest|睡|打盹)/.test(lower)) return 'sleeping';
+        if (/(disgust|angry|mad|cover|ear|no|嫌|捂耳|气)/.test(lower)) return 'disgusted';
+        if (/(listen|music|dj|hear|听|歌)/.test(lower)) return 'listening';
+        if (/(happy|joy|cheer|eat|laugh|喜|开心|笑|吃)/.test(lower)) return 'happy';
+        if (/(curious|think|tilt|wonder|好奇|歪头|问)/.test(lower)) return 'curious';
+        if (/(turn|patrol|walk|巡)/.test(lower)) return 'turn';
+        if (/(idle|base|stand|default|待机|默认)/.test(lower)) return 'idle';
+        return null;
+      };
+
+      const encoded: Array<{ name: string; url: string }> = [];
+      for (const f of files.slice(0, 8)) {
+        const url = await this.readOrResizeCustomSprite(f);
+        encoded.push({ name: f.name, url });
+      }
+
+      if (encoded.length === 1) {
+        this.pendingCustomImageUrl = encoded[0].url;
+        this.pendingCustomPoses = undefined;
+      } else {
+        const poses: Partial<PetPoseSet> = {};
+        for (const item of encoded) {
+          const slot = inferPoseSlot(item.name);
+          if (slot && !poses[slot]) {
+            poses[slot] = item.url;
+          }
+        }
+        const idleUrl = poses.idle ?? encoded[0].url;
+        poses.idle = idleUrl;
+        this.pendingCustomImageUrl = idleUrl;
+        this.pendingCustomPoses = poses;
+        if (this.customPetMsgEl) {
+          const matched = Object.keys(poses).length;
+          this.customPetMsgEl.textContent = `已按文件名识别 ${matched} 个动作姿态，起个名字即可保存`;
+        }
+      }
+
+      if (this.customPetPreviewEl) this.customPetPreviewEl.src = this.pendingCustomImageUrl;
       if (this.customPetNameInput) {
-        this.customPetNameInput.value = file.name.replace(/\.[^.]+$/, '').slice(0, 10) || '我的宠物';
+        const baseName = first.name
+          .replace(/\.[^.]+$/, '')
+          .replace(/[-_](idle|base|happy|curious|listening|disgusted|sleeping|turn)$/i, '')
+          .slice(0, 10);
+        this.customPetNameInput.value = baseName || '我的宠物';
       }
       this.customPetEditorEl?.classList.add('open');
     } catch {
       if (this.customPetMsgEl) {
         this.customPetMsgEl.classList.add('error');
-        this.customPetMsgEl.textContent = '图片读取失败，请选 PNG / WebP / JPG 图片';
+        this.customPetMsgEl.textContent = '图片读取失败，请选 PNG / WebP / GIF / JPG 图片';
       }
     }
   }
 
-  private resizeImageTo256Png(file: File): Promise<string> {
+  private readOrResizeCustomSprite(file: File): Promise<string> {
+    const lower = file.name.toLowerCase();
+    // Preserve animated GIF / WebP directly without flattening frames onto a static canvas.
+    const preserveAnimation =
+      (file.type === 'image/gif' || lower.endsWith('.gif') || file.type === 'image/webp' || lower.endsWith('.webp')) &&
+      file.size <= 1_800_000;
+    if (preserveAnimation) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('read failed'));
+        reader.onload = () => resolve(String(reader.result));
+        reader.readAsDataURL(file);
+      });
+    }
+    return this.resizeImageTo512Png(file);
+  }
+
+  private resizeImageTo512Png(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error('read failed'));
@@ -2444,19 +2977,19 @@ export class FloatingPetController {
         img.onerror = () => reject(new Error('decode failed'));
         img.onload = () => {
           const canvas = document.createElement('canvas');
-          canvas.width = 256;
-          canvas.height = 256;
+          canvas.width = 512;
+          canvas.height = 512;
           const ctx = canvas.getContext('2d');
           if (!ctx) {
             reject(new Error('no canvas context'));
             return;
           }
-          const maxDim = 232;
+          const maxDim = 480;
           const scale = Math.min(maxDim / img.width, maxDim / img.height);
           const nw = Math.max(1, Math.round(img.width * scale));
           const nh = Math.max(1, Math.round(img.height * scale));
-          ctx.clearRect(0, 0, 256, 256);
-          ctx.drawImage(img, Math.round((256 - nw) / 2), Math.round((256 - nh) / 2), nw, nh);
+          ctx.clearRect(0, 0, 512, 512);
+          ctx.drawImage(img, Math.round((512 - nw) / 2), Math.round((512 - nh) / 2), nw, nh);
           resolve(canvas.toDataURL('image/png'));
         };
         img.src = String(reader.result);
@@ -2596,6 +3129,86 @@ export class FloatingPetController {
     }
   }
 
+  private async loadNegativeBank(reset: boolean): Promise<void> {
+    if (!this.options.onListNegativeVectors || !this.negBankListEl) return;
+    const offset = reset ? 0 : this.negBankItems.length;
+    if (reset) {
+      this.negBankListEl.innerHTML = '<span class="empty-hint">加载中…</span>';
+    }
+    try {
+      const res = await this.options.onListNegativeVectors({
+        query: this.negBankQuery,
+        sort: this.negBankSort,
+        offset,
+        limit: 20,
+      });
+      this.negBankItems = reset ? res.items : [...this.negBankItems, ...res.items];
+      this.negBankTotal = res.total;
+      this.negBankHasMore = res.hasMore;
+      this.renderNegativeBank();
+    } catch {
+      if (reset && this.negBankListEl) {
+        this.negBankListEl.innerHTML = '<span class="empty-hint">加载失败，请重试</span>';
+      }
+    }
+  }
+
+  private renderNegativeBank(): void {
+    if (!this.negBankListEl) return;
+    this.negBankListEl.replaceChildren();
+    if (this.negBankItems.length === 0) {
+      const empty = document.createElement('span');
+      empty.className = 'empty-hint';
+      empty.textContent = this.negBankQuery ? '没有匹配的已投喂样本' : '暂无已投喂样本';
+      this.negBankListEl.appendChild(empty);
+    } else {
+      for (const item of this.negBankItems) {
+        const row = document.createElement('div');
+        row.className = 'neg-bank-row';
+
+        const title = document.createElement('span');
+        title.className = 'neg-bank-title';
+        title.textContent = item.text;
+        title.title = `${item.text}\n拦截 ${item.hitCount} 次 · 误杀 ${item.spitCount} 次 · 权重 ${item.weight.toFixed(2)}`;
+
+        const meta = document.createElement('span');
+        meta.className = 'neg-bank-meta';
+        meta.textContent = item.hitCount > 0 ? `拦 ${item.hitCount}` : '新投喂';
+
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'neg-bank-del';
+        del.dataset.delNegVec = item.id;
+        del.title = '永久移除该已投喂样本';
+        del.textContent = '×';
+
+        row.append(title, meta, del);
+        this.negBankListEl.appendChild(row);
+      }
+    }
+    if (this.negBankMoreBtn) {
+      const remaining = Math.max(0, this.negBankTotal - this.negBankItems.length);
+      this.negBankMoreBtn.style.display = this.negBankHasMore && remaining > 0 ? '' : 'none';
+      this.negBankMoreBtn.textContent = `加载更多（剩余 ${remaining} 条）`;
+    }
+  }
+
+  applyPetScale(scale?: number): number {
+    const raw = typeof scale === 'number' && Number.isFinite(scale) ? scale : 1.2;
+    const clamped = Math.round(Math.max(0.75, Math.min(2.2, raw)) * 20) / 20;
+    this.petScale = clamped;
+    if (this.wrapEl) {
+      this.wrapEl.style.setProperty('--pet-scale', String(clamped));
+    }
+    if (this.petScaleInput) {
+      this.petScaleInput.value = String(clamped);
+    }
+    if (this.petScaleValEl) {
+      this.petScaleValEl.textContent = `${Math.round(clamped * 100)}%`;
+    }
+    return clamped;
+  }
+
   applySkin(skinId?: PetSkinId): void {
     const skin = setActivePetSkinId(skinId);
     this.activeSkin = skin;
@@ -2656,6 +3269,7 @@ export class FloatingPetController {
     if (this.counterEl) this.counterEl.textContent = String(status.todayEaten);
     if (this.statEatenEl) this.statEatenEl.textContent = String(status.todayEaten);
     if (this.statNegEl) this.statNegEl.textContent = String(status.negativeCount ?? 0);
+    if (this.negBankCountEl) this.negBankCountEl.textContent = String(status.negativeCount ?? 0);
     if (this.statPosEl) this.statPosEl.textContent = String(status.positiveCount ?? 0);
 
     if (status.memoryHealth && this.memHealthSummaryEl) {
@@ -2688,6 +3302,10 @@ export class FloatingPetController {
     }
 
     this.setDegraded(!status.modelReady, status.backend, status.modelLoading, status.modelError);
+
+    if (typeof status.config.petScale === 'number') {
+      this.applyPetScale(status.config.petScale);
+    }
 
     if (this.thresholdInput && this.thresholdValEl) {
       this.thresholdInput.value = String(status.config.l2Threshold);
@@ -2827,6 +3445,92 @@ export class FloatingPetController {
       }
     }
 
+    const voiceGuardEl = this.shadow?.querySelector<HTMLInputElement>('[data-role="voiceprint-guard"]');
+    if (voiceGuardEl) {
+      voiceGuardEl.checked = status.config.enableVoiceprintGuard ?? true;
+    }
+    const slopRhetoricEl = this.shadow?.querySelector<HTMLInputElement>(
+      '[data-role="slop-rhetoric-guard"]',
+    );
+    if (slopRhetoricEl) {
+      slopRhetoricEl.checked = status.config.enableSlopRhetoricGuard ?? true;
+    }
+    const voiceListEl = this.shadow?.querySelector<HTMLElement>('[data-role="voiceprint-list"]');
+    if (voiceListEl) {
+      voiceListEl.replaceChildren();
+      const vps = status.voiceprints ?? [];
+      for (const vp of vps) {
+        const row = document.createElement('div');
+        row.style.cssText =
+          'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px;border-radius:8px;border:1px solid var(--at-border);background:var(--at-surface-soft,rgba(0,0,0,0.02));font-size:11px;';
+        if (vp.severity === 'off') {
+          row.style.opacity = '0.58';
+        }
+
+        const labelEl = document.createElement('span');
+        const shortLabel = vp.label.replace(/^AI\s*(男声|女声)\s*·\s*/, '');
+        labelEl.textContent = vp.isPreset ? shortLabel : `${shortLabel}（自录）`;
+        labelEl.title = vp.label;
+        labelEl.style.cssText =
+          'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--at-text);';
+
+        const seg = document.createElement('div');
+        seg.style.cssText = 'display:inline-flex;align-items:center;gap:2px;flex-shrink:0;';
+
+        const modes: Array<{ key: 'penalty' | 'block' | 'off'; label: string; activeBg: string; activeColor: string; activeBorder: string }> = [
+          {
+            key: 'penalty',
+            label: '联合',
+            activeBg: 'rgba(251, 191, 36, 0.22)',
+            activeColor: '#b45309',
+            activeBorder: 'rgba(217, 119, 6, 0.55)',
+          },
+          {
+            key: 'block',
+            label: '强拦',
+            activeBg: 'rgba(244, 63, 94, 0.2)',
+            activeColor: '#be123c',
+            activeBorder: 'rgba(244, 63, 94, 0.55)',
+          },
+          {
+            key: 'off',
+            label: '关',
+            activeBg: 'rgba(148, 163, 184, 0.22)',
+            activeColor: 'var(--at-muted)',
+            activeBorder: 'rgba(148, 163, 184, 0.5)',
+          },
+        ];
+
+        for (const m of modes) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = m.label;
+          b.dataset.setVp = vp.id;
+          b.dataset.vpNext = m.key;
+          const isActive = vp.severity === m.key;
+          b.style.cssText = `padding:2px 6px;border-radius:5px;font-size:10px;line-height:1.2;cursor:pointer;border:1px solid ${
+            isActive ? m.activeBorder : 'transparent'
+          };background:${isActive ? m.activeBg : 'transparent'};color:${
+            isActive ? m.activeColor : 'var(--at-muted)'
+          };font-weight:${isActive ? '700' : '400'};`;
+          seg.appendChild(b);
+        }
+
+        if (!vp.isPreset) {
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'rule-del';
+          del.dataset.delVp = vp.id;
+          del.title = '删除自定义声纹';
+          del.textContent = '×';
+          seg.appendChild(del);
+        }
+
+        row.append(labelEl, seg);
+        voiceListEl.appendChild(row);
+      }
+    }
+
     if (this.bgmListEl) {
       const bgms = status.bgmFingerprints ?? [];
       this.bgmListEl.replaceChildren();
@@ -2837,27 +3541,68 @@ export class FloatingPetController {
         this.bgmListEl.appendChild(empty);
       } else {
         for (const b of bgms) {
-          const isPenalty = b.severity === 'penalty';
-          const chip = document.createElement('span');
-          chip.className = 'rule-chip';
-          chip.style.background = isPenalty
-            ? 'rgba(251, 191, 36, 0.14)'
-            : 'rgba(168, 85, 247, 0.16)';
-          chip.style.borderColor = isPenalty
-            ? 'rgba(251, 191, 36, 0.4)'
-            : 'rgba(168, 85, 247, 0.4)';
-          chip.style.color = isPenalty ? '#fde68a' : '#d8b4fe';
-          const text = document.createElement('span');
-          const prefix = b.embedder === 'clap' ? '🧠' : isPenalty ? '🏷' : '🎵';
-          text.textContent = `${prefix} ${b.label}`;
+          const row = document.createElement('div');
+          row.style.cssText =
+            'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px;border-radius:8px;border:1px solid var(--at-border);background:var(--at-surface-soft,rgba(0,0,0,0.02));font-size:11px;';
+
+          const labelEl = document.createElement('span');
+          labelEl.textContent = b.embedder === 'clap' ? `${b.label}（CLAP）` : b.label;
+          labelEl.title = b.label;
+          labelEl.style.cssText =
+            'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--at-text);';
+
+          const seg = document.createElement('div');
+          seg.style.cssText = 'display:inline-flex;align-items:center;gap:2px;flex-shrink:0;';
+
+          const modes: Array<{
+            key: 'penalty' | 'block';
+            label: string;
+            activeBg: string;
+            activeColor: string;
+            activeBorder: string;
+          }> = [
+            {
+              key: 'penalty',
+              label: '联合',
+              activeBg: 'rgba(251, 191, 36, 0.22)',
+              activeColor: '#b45309',
+              activeBorder: 'rgba(217, 119, 6, 0.55)',
+            },
+            {
+              key: 'block',
+              label: '强拦',
+              activeBg: 'rgba(244, 63, 94, 0.2)',
+              activeColor: '#be123c',
+              activeBorder: 'rgba(244, 63, 94, 0.55)',
+            },
+          ];
+
+          const currSev: 'block' | 'penalty' = b.severity === 'penalty' ? 'penalty' : 'block';
+          for (const m of modes) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = m.label;
+            btn.dataset.setBgm = b.id;
+            btn.dataset.bgmNext = m.key;
+            const isActive = currSev === m.key;
+            btn.style.cssText = `padding:2px 6px;border-radius:5px;font-size:10px;line-height:1.2;cursor:pointer;border:1px solid ${
+              isActive ? m.activeBorder : 'transparent'
+            };background:${isActive ? m.activeBg : 'transparent'};color:${
+              isActive ? m.activeColor : 'var(--at-muted)'
+            };font-weight:${isActive ? '700' : '400'};`;
+            seg.appendChild(btn);
+          }
+
           const del = document.createElement('button');
           del.type = 'button';
           del.className = 'rule-del';
           del.dataset.delBgm = b.id;
           del.title = '移除该音轨指纹';
           del.textContent = '×';
-          chip.append(text, del);
-          this.bgmListEl.appendChild(chip);
+          seg.appendChild(del);
+
+          row.append(labelEl, seg);
+          this.bgmListEl.appendChild(row);
         }
       }
     }
@@ -2991,9 +3736,8 @@ export class FloatingPetController {
   ): void {
     if (!this.petBtnEl || !this.shadow) return;
     this.lastInteractAt = Date.now();
-    this.todayEaten += count;
-    if (this.counterEl) this.counterEl.textContent = String(this.todayEaten);
-    if (this.statEatenEl) this.statEatenEl.textContent = String(this.todayEaten);
+    // Do not optimistically mutate `todayEaten` here; IndexedDB `status.todayEaten`
+    // via `syncStatus()` is the single source of truth so counts never jump and snap back.
 
     // Only update persistent copy-ability morph when the user MANUALLY feeds a card
     // that matches a recognizable zone/topic (never flicker on automatic background filtering).
@@ -3141,20 +3885,23 @@ export class FloatingPetController {
         window.clearTimeout(this.animTimer);
         this.animTimer = null;
       }
+      const alreadyListening = this.currentMood === 'listening';
       this.listeningTitle = title?.trim() || null;
-      this.currentMood = 'listening';
-      this.petBtnEl.classList.remove('eating', 'spitting', 'disgusted', 'sleeping', 'curious', 'turn');
-      this.petBtnEl.classList.add('listening');
-      this.petQuickDockEl?.classList.add('is-listening');
-      this.replaceSvg('listening');
+      if (!alreadyListening) {
+        this.currentMood = 'listening';
+        this.petBtnEl.classList.remove('eating', 'spitting', 'disgusted', 'sleeping', 'curious', 'turn');
+        this.petBtnEl.classList.add('listening');
+        this.petQuickDockEl?.classList.add('is-listening');
+        this.replaceSvg('listening');
+      }
       this.refreshDockTargetLabel();
-      // Safety watchdog so the owl can never get stuck in "偷听中" if a capture hangs.
+      // Safety watchdog so the pet can never get stuck in "偷听中" if a capture hangs.
       this.listeningWatchdog = window.setTimeout(() => {
         this.listeningWatchdog = null;
         if (this.currentMood === 'listening') {
           this.setListening(false);
         }
-      }, 8500);
+      }, 12_000);
     } else if (this.currentMood === 'listening') {
       this.listeningTitle = null;
       this.currentMood = 'idle';

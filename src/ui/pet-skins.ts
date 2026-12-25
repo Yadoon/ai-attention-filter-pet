@@ -14,6 +14,8 @@ export interface PetPoseSet {
   curious?: string;
   happy?: string;
   turn?: string;
+  listening?: string;
+  disgusted?: string;
   sleeping?: string;
 }
 
@@ -36,6 +38,12 @@ export type BuiltinPetSkinId =
   | 'hedgehog-note'
   | 'fox-ink'
   | 'cloud-hourglass'
+  | 'deepseek-shark'
+  | 'claude-chan'
+  | 'gemini-cat'
+  | 'miku'
+  | 'silver-dragon-tall'
+  | 'silver-dragon-mini'
   | 'pikachu'
   | 'classic';
 
@@ -53,6 +61,8 @@ export interface CustomPetSkinRecord {
   palette: CustomPalettePresetId;
   motionStyle: PetMotionStyle;
   imageDataUrl: string;
+  /** Optional multi-pose sprites (PNG / animated GIF / animated WebP data URLs). */
+  poses?: Partial<PetPoseSet>;
   createdAt: number;
 }
 
@@ -195,14 +205,20 @@ function getAssetUrl(path: string): string {
 
 function resolvePosePath(assetOrPoses: string | PetPoseSet, mood: PetMood): string {
   if (typeof assetOrPoses === 'string') return assetOrPoses;
-  if (mood === 'curious' || mood === 'listening') {
+  if (mood === 'listening') {
+    return assetOrPoses.listening ?? assetOrPoses.curious ?? assetOrPoses.idle;
+  }
+  if (mood === 'disgusted') {
+    return assetOrPoses.disgusted ?? assetOrPoses.idle;
+  }
+  if (mood === 'curious') {
     return assetOrPoses.curious ?? assetOrPoses.idle;
   }
   if (mood === 'happy' || mood === 'eating') {
     return assetOrPoses.happy ?? assetOrPoses.idle;
   }
   if (mood === 'turn' || mood === 'spitting') {
-    return assetOrPoses.turn ?? assetOrPoses.idle;
+    return assetOrPoses.turn ?? assetOrPoses.curious ?? assetOrPoses.idle;
   }
   if (mood === 'sleeping') {
     return assetOrPoses.sleeping ?? assetOrPoses.idle;
@@ -365,6 +381,59 @@ function resolvePuffMorph(ctx: PetDynamicContext): PetMorphResolution {
     return { formId: 'dj', formName: '音浪粉团', path: '/pets/puff-morph-dj.png' };
   }
   return { formId: 'base', formName: '原味粉团', path: '/pets/puff-morph-base.png' };
+}
+
+function makeDragonSkin(
+  id: 'silver-dragon-tall' | 'silver-dragon-mini',
+  name: string,
+): PetSkin {
+  const title = name;
+  const poses = {
+    idle: `/pets/${id}-idle.png`,
+    curious: `/pets/${id}-curious.png`,
+    happy: `/pets/${id}-happy.png`,
+    turn: `/pets/${id}-curious.png`,
+    listening: `/pets/${id}-listening.png`,
+    disgusted: `/pets/${id}-disgusted.png`,
+    sleeping: `/pets/${id}-sleeping.png`,
+  };
+  return {
+    id,
+    name,
+    school: 'ai-companion',
+    layout: 'mascot',
+    motionStyle: 'floaty',
+    badgeIcon: '✦',
+    eatPrefix: '振翅收走',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18c-2-3.5-2.5-8 .5-12 0 3.2 1.2 5.4 3 6.5M17 18c2-3.5 2.5-8-.5-12 0 3.2-1.2 5.4-3 6.5M12 13l1.8 2.5L12 18l-1.8-2.5L12 13z"/></svg>',
+    copy: {
+      eatPrefix: '振翅收走',
+      maskHeadline: 'GPT龙娘振翅收进了小窝',
+      adHeadline: 'GPT龙娘顺手扫走了推广',
+      receiptTitle: title + ' · 小窝藏品条',
+    },
+    poses,
+    uiTokens: {
+      mode: 'light',
+      bg: '#F7F5FC',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#EEEAF8',
+      border: '#DDD5F0',
+      text: '#2B253A',
+      muted: '#736A8C',
+      accent: '#7C62B8',
+      accentSoft: 'rgba(124, 98, 184, 0.14)',
+      positive: '#3D8A78',
+      positiveSoft: 'rgba(61, 138, 120, 0.13)',
+      danger: '#C9546A',
+      dangerSoft: 'rgba(201, 84, 106, 0.12)',
+      maskBg: 'rgba(247, 245, 252, 0.93)',
+      shadow: '0 16px 38px rgba(43, 37, 58, 0.14)',
+    },
+    theme: makeMascotTheme('#7C62B8', 'rgba(245, 241, 253, 0.96)', '#2B253A'),
+    renderVisual: (mood, cls) => renderSpriteVisual(poses, title, mood, cls),
+  };
 }
 
 export const PET_SKINS: PetSkin[] = [
@@ -1032,12 +1101,253 @@ export const PET_SKINS: PetSkin[] = [
       renderSpriteVisual('/pets/cloud-hourglass.png', '云朵沙漏', mood, cls),
   },
 
-  // ─── 3. Legacy / Dev Companion Skins ─────────────────────────────────────────
+  // ─── 3. AI Companion Mascot Skins (6-Pose Multi-Action Suite) ────────────────
+  {
+    id: 'deepseek-shark',
+    name: '大肥鱼',
+    school: 'ai-companion',
+    layout: 'mascot',
+    motionStyle: 'bouncy',
+    badgeIcon: '✦',
+    eatPrefix: '一口干饭',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16v-4c0-3-3-5.5-7-5.5 1 3 3.2 5 7 5.5 3.8-.5 6-2.5 7-5.5-4 0-7 2.5-7 5.5"/><path d="M4 19c2.5 1.4 5.5 1.4 8 0s5.5-1.4 8 0"/></svg>',
+    copy: {
+      eatPrefix: '一口干饭',
+      maskHeadline: '大肥鱼一口吃进了小窝',
+      adHeadline: '大肥鱼顺手吃掉了推广',
+      receiptTitle: '大肥鱼 · 小窝藏品条',
+    },
+    poses: {
+      idle: '/pets/deepseek-shark-idle.png',
+      curious: '/pets/deepseek-shark-curious.png',
+      happy: '/pets/deepseek-shark-happy.png',
+      turn: '/pets/deepseek-shark-curious.png',
+      listening: '/pets/deepseek-shark-listening.png',
+      disgusted: '/pets/deepseek-shark-disgusted.png',
+      sleeping: '/pets/deepseek-shark-sleeping.png',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#F3F7FC',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#E6EFFA',
+      border: '#D3E1F4',
+      text: '#1F2B3D',
+      muted: '#61748E',
+      accent: '#3662C9',
+      accentSoft: 'rgba(54, 98, 201, 0.14)',
+      positive: '#358C77',
+      positiveSoft: 'rgba(53, 140, 119, 0.13)',
+      danger: '#CE535A',
+      dangerSoft: 'rgba(206, 83, 90, 0.12)',
+      maskBg: 'rgba(243, 247, 252, 0.93)',
+      shadow: '0 16px 38px rgba(31, 43, 61, 0.14)',
+    },
+    theme: makeMascotTheme('#3662C9', 'rgba(236, 243, 254, 0.96)', '#1F2B3D'),
+    renderVisual: (mood, cls) =>
+      renderSpriteVisual(
+        {
+          idle: '/pets/deepseek-shark-idle.png',
+          curious: '/pets/deepseek-shark-curious.png',
+          happy: '/pets/deepseek-shark-happy.png',
+          turn: '/pets/deepseek-shark-curious.png',
+          listening: '/pets/deepseek-shark-listening.png',
+          disgusted: '/pets/deepseek-shark-disgusted.png',
+          sleeping: '/pets/deepseek-shark-sleeping.png',
+        },
+        '大肥鱼',
+        mood,
+        cls,
+      ),
+  },
+  {
+    id: 'claude-chan',
+    name: 'Claude大小姐',
+    school: 'ai-companion',
+    layout: 'mascot',
+    motionStyle: 'calm',
+    badgeIcon: '✦',
+    eatPrefix: '优雅收好',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7Q7 4 2 5v14q5-1 10 2 5-3 10-2V5q-5-1-10 2v14M16 5v7l2-2 2 2V5"/></svg>',
+    copy: {
+      eatPrefix: '优雅收好',
+      maskHeadline: 'Claude大小姐把噪音收进了小窝',
+      adHeadline: 'Claude大小姐顺手折起了推广',
+      receiptTitle: 'Claude大小姐 · 书桌藏品条',
+    },
+    poses: {
+      idle: '/pets/claude-chan-idle.png',
+      curious: '/pets/claude-chan-curious.png',
+      happy: '/pets/claude-chan-happy.png',
+      turn: '/pets/claude-chan-curious.png',
+      listening: '/pets/claude-chan-listening.png',
+      disgusted: '/pets/claude-chan-disgusted.png',
+      sleeping: '/pets/claude-chan-sleeping.png',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#FBF6F0',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#F4EAE0',
+      border: '#EADAC8',
+      text: '#36271F',
+      muted: '#856F61',
+      accent: '#C96B43',
+      accentSoft: 'rgba(201, 107, 67, 0.14)',
+      positive: '#3B8A6E',
+      positiveSoft: 'rgba(59, 138, 110, 0.13)',
+      danger: '#C84E4A',
+      dangerSoft: 'rgba(200, 78, 74, 0.12)',
+      maskBg: 'rgba(251, 246, 240, 0.93)',
+      shadow: '0 16px 38px rgba(54, 39, 31, 0.14)',
+    },
+    theme: makeMascotTheme('#C96B43', 'rgba(251, 241, 232, 0.96)', '#36271F'),
+    renderVisual: (mood, cls) =>
+      renderSpriteVisual(
+        {
+          idle: '/pets/claude-chan-idle.png',
+          curious: '/pets/claude-chan-curious.png',
+          happy: '/pets/claude-chan-happy.png',
+          turn: '/pets/claude-chan-curious.png',
+          listening: '/pets/claude-chan-listening.png',
+          disgusted: '/pets/claude-chan-disgusted.png',
+          sleeping: '/pets/claude-chan-sleeping.png',
+        },
+        'Claude大小姐',
+        mood,
+        cls,
+      ),
+  },
+  {
+    id: 'gemini-cat',
+    name: 'Gemini猫猫',
+    school: 'ai-companion',
+    layout: 'mascot',
+    motionStyle: 'bouncy',
+    badgeIcon: '✦',
+    eatPrefix: '猫爪拍飞',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10L6.5 4.5L10.5 7.5M19 10L17.5 4.5L13.5 7.5"/><path d="M12 10l1.6 3.4L17 15l-3.4 1.6L12 20l-1.6-3.4L7 15l3.4-1.6L12 10z"/></svg>',
+    copy: {
+      eatPrefix: '猫爪拍飞',
+      maskHeadline: 'Gemini猫猫一爪拍进了小窝',
+      adHeadline: 'Gemini猫猫顺手拨走了推广',
+      receiptTitle: 'Gemini猫猫 · 星穹藏品条',
+    },
+    poses: {
+      idle: '/pets/gemini-cat-idle.png',
+      curious: '/pets/gemini-cat-curious.png',
+      happy: '/pets/gemini-cat-happy.png',
+      turn: '/pets/gemini-cat-curious.png',
+      listening: '/pets/gemini-cat-listening.png',
+      disgusted: '/pets/gemini-cat-disgusted.png',
+      sleeping: '/pets/gemini-cat-sleeping.png',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#F5F4FC',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#ECEAF8',
+      border: '#DCD8F2',
+      text: '#262238',
+      muted: '#6E688A',
+      accent: '#6359C9',
+      accentSoft: 'rgba(99, 89, 201, 0.14)',
+      positive: '#3A8E7A',
+      positiveSoft: 'rgba(58, 142, 122, 0.13)',
+      danger: '#D84E86',
+      dangerSoft: 'rgba(216, 78, 134, 0.13)',
+      maskBg: 'rgba(245, 244, 252, 0.93)',
+      shadow: '0 16px 38px rgba(38, 34, 56, 0.14)',
+    },
+    theme: makeMascotTheme('#6359C9', 'rgba(240, 238, 253, 0.96)', '#262238'),
+    renderVisual: (mood, cls) =>
+      renderSpriteVisual(
+        {
+          idle: '/pets/gemini-cat-idle.png',
+          curious: '/pets/gemini-cat-curious.png',
+          happy: '/pets/gemini-cat-happy.png',
+          turn: '/pets/gemini-cat-curious.png',
+          listening: '/pets/gemini-cat-listening.png',
+          disgusted: '/pets/gemini-cat-disgusted.png',
+          sleeping: '/pets/gemini-cat-sleeping.png',
+        },
+        'Gemini猫猫',
+        mood,
+        cls,
+      ),
+  },
+  {
+    id: 'miku',
+    name: '初音未来',
+    school: 'classic-companion',
+    layout: 'mascot',
+    motionStyle: 'bouncy',
+    badgeIcon: '✦',
+    eatPrefix: '挥葱收走',
+    synecdocheSvg:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+    copy: {
+      eatPrefix: '挥葱收走',
+      maskHeadline: '初音挥挥大葱把噪音收进了小窝',
+      adHeadline: '初音顺手把推广切掉了',
+      receiptTitle: 'Miku 01 · 小窝藏品条',
+    },
+    poses: {
+      idle: '/pets/miku-idle.png',
+      curious: '/pets/miku-curious.png',
+      happy: '/pets/miku-happy.png',
+      turn: '/pets/miku-curious.png',
+      listening: '/pets/miku-listening.png',
+      disgusted: '/pets/miku-disgusted.png',
+      sleeping: '/pets/miku-sleeping.png',
+    },
+    uiTokens: {
+      mode: 'light',
+      bg: '#F2FAF9',
+      surface: '#FFFFFF',
+      surfaceSubtle: '#E3F4F2',
+      border: '#C7E8E4',
+      text: '#1E2E30',
+      muted: '#5A787B',
+      accent: '#239E96',
+      accentSoft: 'rgba(35, 158, 150, 0.15)',
+      positive: '#2F8F77',
+      positiveSoft: 'rgba(47, 143, 119, 0.13)',
+      danger: '#D64F7F',
+      dangerSoft: 'rgba(214, 79, 127, 0.13)',
+      maskBg: 'rgba(242, 250, 249, 0.93)',
+      shadow: '0 16px 38px rgba(30, 46, 48, 0.14)',
+    },
+    theme: makeMascotTheme('#239E96', 'rgba(232, 250, 248, 0.96)', '#1E2E30'),
+    renderVisual: (mood, cls) =>
+      renderSpriteVisual(
+        {
+          idle: '/pets/miku-idle.png',
+          curious: '/pets/miku-curious.png',
+          happy: '/pets/miku-happy.png',
+          turn: '/pets/miku-curious.png',
+          listening: '/pets/miku-listening.png',
+          disgusted: '/pets/miku-disgusted.png',
+          sleeping: '/pets/miku-sleeping.png',
+        },
+        '初音未来',
+        mood,
+        cls,
+      ),
+  },
+  makeDragonSkin('silver-dragon-tall', 'GPT龙娘 Ⅰ'),
+  makeDragonSkin('silver-dragon-mini', 'GPT龙娘 Ⅱ'),
+
+  // ─── 4. Legacy / Dev Companion Skins ─────────────────────────────────────────
   {
     id: 'pikachu',
     name: '皮卡丘',
     school: 'classic-companion',
     layout: 'mascot',
+    motionStyle: 'bouncy',
     badgeIcon: '⚡',
     eatPrefix: '偷偷藏好',
     synecdocheSvg:
@@ -1047,6 +1357,15 @@ export const PET_SKINS: PetSkin[] = [
       maskHeadline: '皮卡丘偷偷藏进了小窝',
       adHeadline: '皮卡丘顺手藏进了小窝',
       receiptTitle: 'NO.025 皮卡丘 · 小窝藏品条',
+    },
+    poses: {
+      idle: '/pets/pikachu-idle.png',
+      curious: '/pets/pikachu-curious.png',
+      happy: '/pets/pikachu-happy.png',
+      turn: '/pets/pikachu-curious.png',
+      listening: '/pets/pikachu-listening.png',
+      disgusted: '/pets/pikachu-disgusted.png',
+      sleeping: '/pets/pikachu-sleeping.png',
     },
     uiTokens: {
       mode: 'light',
@@ -1066,7 +1385,21 @@ export const PET_SKINS: PetSkin[] = [
       shadow: '0 16px 38px rgba(43, 40, 35, 0.14)',
     },
     theme: makeMascotTheme('#E05244', 'rgba(247, 217, 105, 0.96)', '#2B2823'),
-    renderVisual: (mood, cls) => renderSpriteVisual('/pets/pikachu.png', '皮卡丘', mood, cls),
+    renderVisual: (mood, cls) =>
+      renderSpriteVisual(
+        {
+          idle: '/pets/pikachu-idle.png',
+          curious: '/pets/pikachu-curious.png',
+          happy: '/pets/pikachu-happy.png',
+          turn: '/pets/pikachu-curious.png',
+          listening: '/pets/pikachu-listening.png',
+          disgusted: '/pets/pikachu-disgusted.png',
+          sleeping: '/pets/pikachu-sleeping.png',
+        },
+        '皮卡丘',
+        mood,
+        cls,
+      ),
   },
   {
     id: 'classic',
@@ -1226,6 +1559,15 @@ export function isCustomPetSkinId(id?: string): id is `custom:${string}` {
 export function buildCustomPetSkin(record: CustomPetSkinRecord): PetSkin {
   const preset = CUSTOM_PALETTE_PRESETS[record.palette] ?? CUSTOM_PALETTE_PRESETS['warm-paper'];
   const safeName = record.name.trim().slice(0, 12) || '我的宠物';
+  const poseSet: PetPoseSet = {
+    idle: record.poses?.idle || record.imageDataUrl,
+    curious: record.poses?.curious,
+    happy: record.poses?.happy,
+    turn: record.poses?.turn,
+    listening: record.poses?.listening,
+    disgusted: record.poses?.disgusted,
+    sleeping: record.poses?.sleeping,
+  };
   return {
     id: record.id,
     name: safeName,
@@ -1241,9 +1583,10 @@ export function buildCustomPetSkin(record: CustomPetSkinRecord): PetSkin {
       adHeadline: `${safeName}顺手藏进了小窝`,
       receiptTitle: `${safeName} · 小窝藏品条`,
     },
+    poses: poseSet,
     uiTokens: preset.uiTokens,
     theme: makeMascotTheme(preset.counterBg, preset.bubbleBg, preset.bubbleColor),
-    renderVisual: (mood, cls) => renderSpriteVisual(record.imageDataUrl, safeName, mood, cls),
+    renderVisual: (mood, cls) => renderSpriteVisual(poseSet, safeName, mood, cls),
   };
 }
 

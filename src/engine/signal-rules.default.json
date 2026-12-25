@@ -1,7 +1,46 @@
 {
-  "schemaVersion": 1,
-  "updatedAt": "2026-12-02",
-  "source": "builtin-default (calibrated on CHASM-Covert_Advertisement_on_RedNote)",
+  "schemaVersion": 2,
+  "updatedAt": "2026-12-24",
+  "source": "builtin-default (CHASM RedNote soft-ad + cross-platform pseudo-causal/slop rhetoric pack)",
+  "global": {
+    "titleRules": [
+      {
+        "id": "slop-causal-hook",
+        "label": "伪因果/大棋钩子",
+        "pattern": "(背后(的)?(真正)?(真相|原因|逻辑|阴谋)|底层逻辑|一盘大棋|早就注定|其实很(简单|可怕)|看懂的人都(沉默|懂)了|细思极恐|真相(太|令人)(残酷|扎心))",
+        "delta": 0.05
+      },
+      {
+        "id": "slop-macro-hype",
+        "label": "宏大变天模板",
+        "pattern": "(彻底(变天|崩了|完了|慌了|坐不住)|大洗牌|史诗级|历史性(转折|时刻)|风暴(来袭|前夜)|最大赢家|收割(全球|全世界)|被(轻易|悄悄|疯狂)?收割|悄悄缩水|全面崩盘|一夜蒸发)",
+        "delta": 0.05
+      },
+      {
+        "id": "slop-pseudo-qa",
+        "label": "廉价因果提问",
+        "pattern": "((为什么|为何|凭什么).{1,18}(成功人士|有钱人|富人|大佬|大老板|精英|越来越|总是|都不|竟然|背后|真相|精力|暴涨|暴跌|[，,].{0,4}(又|却|反而))|真的是.{1,10}吗|到底(怎么选|值不值得|为啥|有多))",
+        "delta": 0.05
+      },
+      {
+        "id": "slop-chicken-soup",
+        "label": "鸡汤/绝对化车轱辘",
+        "pattern": "(凡是.{2,24}(目的只有一个|都有一个共同点|其实都是|往往都是)|看透(人性|人心)|顶级(思维|认知|清醒)|.{2,8}就是.{2,8}[，,].{2,8}就是.{2,8})",
+        "delta": 0.05
+      }
+    ],
+    "authorRules": [
+      {
+        "id": "slop-narrator-author",
+        "label": "营销/伴读解说号",
+        "pattern": "((财经|金融|商业|经济|时政|国际|宏观|资本|财商|思维|认知|洞察)(说|谈|聊|评|洞察|观察|逻辑|笔记|日记|大视野|研究院|解码|密码)|伴读|奇妙社|觉醒的)",
+        "delta": 0.04
+      }
+    ],
+    "comboMinMatches": 2,
+    "comboDelta": 0.06,
+    "maxPlatformDelta": 0.16
+  },
   "platforms": {
     "xiaohongshu": {
       "titleRules": [

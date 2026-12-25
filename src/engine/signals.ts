@@ -20,6 +20,8 @@ export interface PlatformSignalRulePack {
     delta: number;
     label: string;
   };
+  comboMinMatches?: number;
+  comboDelta?: number;
   maxPlatformDelta?: number;
 }
 
@@ -27,6 +29,7 @@ export interface SignalRulesPack {
   schemaVersion: number;
   updatedAt: string;
   source?: string;
+  global?: PlatformSignalRulePack;
   platforms: Partial<Record<Platform, PlatformSignalRulePack>>;
 }
 
@@ -38,40 +41,52 @@ interface CompiledPlatformRules {
   minExclamationCount: number;
   exclamationDelta: number;
   highLikeProtection?: { minLikes: number; delta: number; label: string };
+  comboMinMatches: number;
+  comboDelta: number;
   maxPlatformDelta: number;
 }
 
-function compileRulesPack(pack: SignalRulesPack): Partial<Record<Platform, CompiledPlatformRules>> {
-  const out: Partial<Record<Platform, CompiledPlatformRules>> = {};
+function compileSingleRulePack(raw: PlatformSignalRulePack): CompiledPlatformRules {
+  return {
+    titleRules: (raw.titleRules ?? []).map((r) => ({
+      label: r.label,
+      re: new RegExp(r.pattern, 'i'),
+      delta: r.delta,
+    })),
+    authorRules: (raw.authorRules ?? []).map((r) => ({
+      label: r.label,
+      re: new RegExp(r.pattern, 'i'),
+      delta: r.delta,
+    })),
+    minEmojiCount: raw.minEmojiCount ?? 99,
+    emojiDelta: raw.emojiDelta ?? 0,
+    minExclamationCount: raw.minExclamationCount ?? 99,
+    exclamationDelta: raw.exclamationDelta ?? 0,
+    highLikeProtection: raw.highLikeProtection,
+    comboMinMatches: raw.comboMinMatches ?? 99,
+    comboDelta: raw.comboDelta ?? 0,
+    maxPlatformDelta: raw.maxPlatformDelta ?? 0.14,
+  };
+}
+
+function compileRulesPack(pack: SignalRulesPack): {
+  global?: CompiledPlatformRules;
+  platforms: Partial<Record<Platform, CompiledPlatformRules>>;
+} {
+  const platforms: Partial<Record<Platform, CompiledPlatformRules>> = {};
   for (const [platform, raw] of Object.entries(pack.platforms) as Array<
     [Platform, PlatformSignalRulePack | undefined]
   >) {
     if (!raw) continue;
-    out[platform] = {
-      titleRules: (raw.titleRules ?? []).map((r) => ({
-        label: r.label,
-        re: new RegExp(r.pattern, 'i'),
-        delta: r.delta,
-      })),
-      authorRules: (raw.authorRules ?? []).map((r) => ({
-        label: r.label,
-        re: new RegExp(r.pattern, 'i'),
-        delta: r.delta,
-      })),
-      minEmojiCount: raw.minEmojiCount ?? 99,
-      emojiDelta: raw.emojiDelta ?? 0,
-      minExclamationCount: raw.minExclamationCount ?? 99,
-      exclamationDelta: raw.exclamationDelta ?? 0,
-      highLikeProtection: raw.highLikeProtection,
-      maxPlatformDelta: raw.maxPlatformDelta ?? 0.14,
-    };
+    platforms[platform] = compileSingleRulePack(raw);
   }
-  return out;
+  return {
+    global: pack.global ? compileSingleRulePack(pack.global) : undefined,
+    platforms,
+  };
 }
 
-let activeRulesPack: Partial<Record<Platform, CompiledPlatformRules>> = compileRulesPack(
-  defaultSignalRules as SignalRulesPack,
-);
+let activeRulesPack = compileRulesPack(defaultSignalRules as SignalRulesPack);
 
 /**
  * Hot-swap external community/remote signal rules JSON at runtime without rebuilding the extension.
@@ -83,6 +98,8 @@ export function setActiveSignalRulesPack(pack: SignalRulesPack): void {
 export interface SignalContext {
   authorFeedCount: number;
   authorPositiveCount: number;
+  /** Enable cross-platform pseudo-causal / slop rhetoric rules (default true). */
+  enableSlopRhetoricGuard?: boolean;
 }
 
 export interface SignalAdjustment {
@@ -167,63 +184,108 @@ export function computeSignalAdjustment(
     }
   }
 
-  // 5. Decoupled per-platform declarative signal rules (e.g., CHASM-calibrated Xiaohongshu soft-ad pack).
-  const platformRules = activeRulesPack[item.platform];
+  // 5. Decoupled per-platform & cross-platform declarative signal rules.
+  const title = item.title ?? '';
+  const author = item.author_name ?? '';
+  if (ctx.enableSlopRhetoricGuard !== false && activeRulesPack.global) {
+    delta += applyCompiledRules(activeRulesPack.global, title, author, undefined, notes).delta;
+  }
+  const platformRules = activeRulesPack.platforms[item.platform];
   if (platformRules) {
-    let pDelta = 0;
-    let hasCommercialSignal = false;
-    const title = item.title ?? '';
-    const author = item.author_name ?? '';
-
-    for (const rule of platformRules.titleRules) {
-      if (rule.re.test(title)) {
-        pDelta += rule.delta;
-        hasCommercialSignal = true;
-        notes.push(`${rule.label}(+${rule.delta.toFixed(2)})`);
-      }
-    }
-    for (const rule of platformRules.authorRules) {
-      if (author && rule.re.test(author)) {
-        pDelta += rule.delta;
-        hasCommercialSignal = true;
-        notes.push(`${rule.label}(+${rule.delta.toFixed(2)})`);
-      }
-    }
-    if (platformRules.emojiDelta > 0) {
-      const emojis = title.match(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu);
-      if (emojis && emojis.length >= platformRules.minEmojiCount) {
-        pDelta += platformRules.emojiDelta;
-        notes.push(`高密Emoji(+${platformRules.emojiDelta.toFixed(2)})`);
-      }
-    }
-    if (platformRules.exclamationDelta > 0) {
-      const excls = title.match(/[!！‼️]/g);
-      if (excls && excls.length >= platformRules.minExclamationCount) {
-        pDelta += platformRules.exclamationDelta;
-        notes.push(`强情绪标点(+${platformRules.exclamationDelta.toFixed(2)})`);
-      }
-    }
-    if (pDelta > platformRules.maxPlatformDelta) {
-      pDelta = platformRules.maxPlatformDelta;
-    }
-    if (
-      !hasCommercialSignal &&
-      platformRules.highLikeProtection &&
-      typeof likes === 'number' &&
-      likes >= platformRules.highLikeProtection.minLikes
-    ) {
-      pDelta += platformRules.highLikeProtection.delta;
-      notes.push(
-        `${platformRules.highLikeProtection.label}(${platformRules.highLikeProtection.delta.toFixed(2)})`,
-      );
-    }
-    delta += pDelta;
+    delta += applyCompiledRules(platformRules, title, author, likes, notes).delta;
   }
 
   const clamped = Math.max(MIN_DELTA, Math.min(MAX_DELTA, delta));
   return {
     bypass: false,
     delta: Number(clamped.toFixed(3)),
+    notes,
+  };
+}
+
+function applyCompiledRules(
+  rules: CompiledPlatformRules,
+  title: string,
+  author: string,
+  likes: number | undefined,
+  notes: string[],
+): { delta: number; matchCount: number } {
+  let pDelta = 0;
+  let matchCount = 0;
+  let hasCommercialSignal = false;
+
+  for (const rule of rules.titleRules) {
+    if (rule.re.test(title)) {
+      pDelta += rule.delta;
+      matchCount += 1;
+      hasCommercialSignal = true;
+      notes.push(`${rule.label}(+${rule.delta.toFixed(2)})`);
+    }
+  }
+  for (const rule of rules.authorRules) {
+    if (author && rule.re.test(author)) {
+      pDelta += rule.delta;
+      matchCount += 1;
+      hasCommercialSignal = true;
+      notes.push(`${rule.label}(+${rule.delta.toFixed(2)})`);
+    }
+  }
+  if (rules.comboDelta > 0 && matchCount >= rules.comboMinMatches) {
+    pDelta += rules.comboDelta;
+    notes.push(`修辞组合加权(+${rules.comboDelta.toFixed(2)})`);
+  }
+  if (rules.emojiDelta > 0) {
+    const emojis = title.match(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu);
+    if (emojis && emojis.length >= rules.minEmojiCount) {
+      pDelta += rules.emojiDelta;
+      notes.push(`高密Emoji(+${rules.emojiDelta.toFixed(2)})`);
+    }
+  }
+  if (rules.exclamationDelta > 0) {
+    const excls = title.match(/[!！‼️]/g);
+    if (excls && excls.length >= rules.minExclamationCount) {
+      pDelta += rules.exclamationDelta;
+      notes.push(`强情绪标点(+${rules.exclamationDelta.toFixed(2)})`);
+    }
+  }
+  if (pDelta > rules.maxPlatformDelta) {
+    pDelta = rules.maxPlatformDelta;
+  }
+  if (
+    !hasCommercialSignal &&
+    rules.highLikeProtection &&
+    typeof likes === 'number' &&
+    likes >= rules.highLikeProtection.minLikes
+  ) {
+    pDelta += rules.highLikeProtection.delta;
+    notes.push(`${rules.highLikeProtection.label}(${rules.highLikeProtection.delta.toFixed(2)})`);
+  }
+
+  return { delta: pDelta, matchCount };
+}
+
+/**
+ * Evaluate cross-platform pseudo-causal / slop rhetoric signals for a title & author.
+ * Used both inside L2 signal fusion and cross-modal voiceprint penalty escalation.
+ */
+export function evaluateSlopRhetoricSignal(
+  title: string | undefined,
+  author?: string,
+): { matched: boolean; delta: number; matchCount: number; notes: string[] } {
+  const globalRules = activeRulesPack.global;
+  if (!globalRules) return { matched: false, delta: 0, matchCount: 0, notes: [] };
+  const notes: string[] = [];
+  const { delta, matchCount } = applyCompiledRules(
+    globalRules,
+    title ?? '',
+    author ?? '',
+    undefined,
+    notes,
+  );
+  return {
+    matched: matchCount > 0,
+    delta: Number(delta.toFixed(3)),
+    matchCount,
     notes,
   };
 }

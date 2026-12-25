@@ -70,6 +70,33 @@ export default function App() {
     void sendMsg({ type: 'UPDATE_CONFIG', patch: { syncNativeDislike: enabled } });
   };
 
+  const handleToggleVoiceprintGuard = (enabled: boolean) => {
+    void sendMsg({ type: 'UPDATE_CONFIG', patch: { enableVoiceprintGuard: enabled } }).then(
+      loadStatus,
+    );
+  };
+
+  const handleToggleSlopRhetoricGuard = (enabled: boolean) => {
+    void sendMsg({ type: 'UPDATE_CONFIG', patch: { enableSlopRhetoricGuard: enabled } }).then(
+      loadStatus,
+    );
+  };
+
+  const handleCycleVoiceprintSeverity = async (
+    id: string,
+    current: 'block' | 'penalty' | 'off',
+  ) => {
+    const next: 'block' | 'penalty' | 'off' =
+      current === 'penalty' ? 'block' : current === 'block' ? 'off' : 'penalty';
+    await sendMsg({ type: 'SET_VOICEPRINT_SEVERITY', id, severity: next });
+    loadStatus();
+  };
+
+  const handleRemoveVoiceprint = async (id: string) => {
+    await sendMsg({ type: 'REMOVE_VOICEPRINT', id });
+    loadStatus();
+  };
+
   const handleAddRule = async (e: React.FormEvent) => {
     e.preventDefault();
     const val = ruleInput.trim();
@@ -410,6 +437,81 @@ export default function App() {
           <p className={`text-[11px] ${backupMsg.error ? 'text-rose-400' : 'text-emerald-400'}`}>
             {backupMsg.text}
           </p>
+        )}
+      </section>
+
+      <section className="rounded-lg bg-slate-900 p-3 border border-slate-800 space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-medium text-slate-200">AI 音色与车轱辘话守卫</span>
+          <span className="text-[10px] text-slate-400">
+            {(status?.voiceprints ?? []).filter((v) => v.severity !== 'off').length} 个生效
+          </span>
+        </div>
+        <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+          <span>AI 合成音色声纹检测</span>
+          <input
+            type="checkbox"
+            checked={status?.config.enableVoiceprintGuard ?? true}
+            onChange={(e) => handleToggleVoiceprintGuard(e.target.checked)}
+            className="accent-sky-400"
+          />
+        </label>
+        <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+          <span>伪因果/鸡汤车轱辘话规则</span>
+          <input
+            type="checkbox"
+            checked={status?.config.enableSlopRhetoricGuard ?? true}
+            onChange={(e) => handleToggleSlopRhetoricGuard(e.target.checked)}
+            className="accent-sky-400"
+          />
+        </label>
+        {(status?.voiceprints ?? []).length > 0 && (
+          <div className="max-h-36 overflow-y-auto space-y-1 pt-1 border-t border-slate-800">
+            {(status?.voiceprints ?? []).map((vp) => {
+              const badgeCls =
+                vp.severity === 'block'
+                  ? 'border-rose-500/50 bg-rose-500/20 text-rose-200'
+                  : vp.severity === 'penalty'
+                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
+                    : 'border-slate-700 bg-slate-800/60 text-slate-500';
+              const badgeText =
+                vp.severity === 'block'
+                  ? '见声就杀'
+                  : vp.severity === 'penalty'
+                    ? '联合屏蔽'
+                    : '已关闭';
+              return (
+                <div
+                  key={vp.id}
+                  className="flex items-center justify-between gap-1.5 text-[11px] py-0.5"
+                >
+                  <span className="truncate text-slate-300" title={vp.label}>
+                    {vp.label}
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleCycleVoiceprintSeverity(vp.id, vp.severity)}
+                      title="点击在 联合屏蔽 / 见声就杀 / 已关闭 之间切换"
+                      className={`px-1.5 py-0.5 rounded border text-[10px] cursor-pointer ${badgeCls}`}
+                    >
+                      {badgeText}
+                    </button>
+                    {!vp.isPreset && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRemoveVoiceprint(vp.id)}
+                        className="text-slate-500 hover:text-rose-400 px-1 cursor-pointer"
+                        title="删除自定义声纹"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         )}
       </section>
 

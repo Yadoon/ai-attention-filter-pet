@@ -294,6 +294,25 @@ export default defineContentScript({
         refreshPetStatus();
         scheduleRescanVisible(100);
       },
+      onListNegativeVectors: async (params) => {
+        const res = await sendMessage<{
+          items: Array<{
+            id: string;
+            text: string;
+            hitCount: number;
+            spitCount: number;
+            weight: number;
+            createdAt: number;
+            platform: 'bilibili' | 'xiaohongshu' | 'douyin';
+          }>;
+          total: number;
+          hasMore: boolean;
+        }>({
+          type: 'LIST_NEGATIVE_VECTORS',
+          ...params,
+        });
+        return res ?? { items: [], total: 0, hasMore: false };
+      },
       onPurgeRetiredVectors: async () => {
         await sendMessage({ type: 'PURGE_RETIRED_VECTORS' });
         refreshPetStatus();
@@ -394,6 +413,18 @@ export default defineContentScript({
       },
       onRemoveBgm: async (id) => {
         await sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id });
+        refreshPetStatus();
+      },
+      onSetBgmSeverity: async (id, severity) => {
+        await sendMessage({ type: 'SET_BGM_SEVERITY', id, severity });
+        refreshPetStatus();
+      },
+      onSetVoiceprintSeverity: async (id, severity) => {
+        await sendMessage({ type: 'SET_VOICEPRINT_SEVERITY', id, severity });
+        refreshPetStatus();
+      },
+      onRemoveVoiceprint: async (id) => {
+        await sendMessage({ type: 'REMOVE_VOICEPRINT', id });
         refreshPetStatus();
       },
       onRequestRefreshStatus: refreshPetStatus,
