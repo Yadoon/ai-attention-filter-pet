@@ -1364,14 +1364,14 @@ const STYLES = `
   }
 
   .pet-face {
-    width: 36px;
-    height: 36px;
+    width: calc(36px * var(--pet-scale, 1));
+    height: calc(36px * var(--pet-scale, 1));
     pointer-events: none;
   }
 
   .pet-btn.layout-mascot .pet-face {
-    width: 100px;
-    height: 100px;
+    width: 100%;
+    height: 100%;
   }
 
   .pet-btn.layout-mascot .pet-sprite {
