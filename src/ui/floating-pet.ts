@@ -885,8 +885,8 @@ const STYLES = `
   /* Floating Pet Button (Orb or Free-standing Mascot) */
   .pet-btn {
     position: relative;
-    width: calc(58px * var(--pet-scale, 1));
-    height: calc(58px * var(--pet-scale, 1));
+    width: calc(58px * var(--pet-scale, 1.2));
+    height: calc(58px * var(--pet-scale, 1.2));
     border-radius: 50%;
     border: 1.5px solid var(--orb-border, rgba(56, 189, 248, 0.45));
     background: var(--orb-bg, radial-gradient(circle at 30% 25%, #1e293b, #0f172a 75%));
@@ -913,8 +913,8 @@ const STYLES = `
   }
 
   .pet-btn.layout-mascot {
-    width: calc(96px * var(--pet-scale, 1));
-    height: calc(100px * var(--pet-scale, 1));
+    width: calc(96px * var(--pet-scale, 1.2));
+    height: calc(100px * var(--pet-scale, 1.2));
     border-radius: 0;
     border: none;
     background: transparent;
@@ -1364,8 +1364,8 @@ const STYLES = `
   }
 
   .pet-face {
-    width: calc(36px * var(--pet-scale, 1));
-    height: calc(36px * var(--pet-scale, 1));
+    width: calc(36px * var(--pet-scale, 1.2));
+    height: calc(36px * var(--pet-scale, 1.2));
     pointer-events: none;
   }
 
@@ -1520,7 +1520,7 @@ export class FloatingPetController {
   private customPetMotionSelect: HTMLSelectElement | null = null;
   private petScaleInput: HTMLInputElement | null = null;
   private petScaleValEl: HTMLSpanElement | null = null;
-  private petScale = 1;
+  private petScale = 1.2;
   private customPetExportBtn: HTMLButtonElement | null = null;
   private customPetMsgEl: HTMLDivElement | null = null;
   private pendingCustomImageUrl = '';
@@ -1792,9 +1792,9 @@ export class FloatingPetController {
             <div class="slider-box" style="margin-top:8px">
               <div class="section-title" style="margin-bottom:4px">
                 <span>桌宠缩放大小</span>
-                <span data-role="pet-scale-val" style="color:var(--at-accent);font-family:monospace">100%</span>
+                <span data-role="pet-scale-val" style="color:var(--at-accent);font-family:monospace">120%</span>
               </div>
-              <input type="range" min="0.75" max="2.2" step="0.05" value="1" data-role="pet-scale" />
+              <input type="range" min="0.75" max="2.2" step="0.05" value="1.2" data-role="pet-scale" />
               <div class="empty-hint" style="margin-top:4px;font-size:10px">75%–220% 高清缩放 · 悬停桌宠按住 Alt + 滚轮微调</div>
             </div>
 
@@ -2419,11 +2419,11 @@ export class FloatingPetController {
     });
 
     this.petScaleInput?.addEventListener('input', () => {
-      const next = Number(this.petScaleInput?.value ?? 1);
+      const next = Number(this.petScaleInput?.value ?? 1.2);
       this.applyPetScale(next);
     });
     this.petScaleInput?.addEventListener('change', () => {
-      const next = this.applyPetScale(Number(this.petScaleInput?.value ?? 1));
+      const next = this.applyPetScale(Number(this.petScaleInput?.value ?? 1.2));
       this.options.onConfigPatch({ petScale: next }, false);
     });
 
@@ -3194,7 +3194,7 @@ export class FloatingPetController {
   }
 
   applyPetScale(scale?: number): number {
-    const raw = typeof scale === 'number' && Number.isFinite(scale) ? scale : 1;
+    const raw = typeof scale === 'number' && Number.isFinite(scale) ? scale : 1.2;
     const clamped = Math.round(Math.max(0.75, Math.min(2.2, raw)) * 20) / 20;
     this.petScale = clamped;
     if (this.wrapEl) {
