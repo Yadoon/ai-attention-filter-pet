@@ -2,6 +2,31 @@
 
 All notable changes to **AT Pet** will be documented in this file.
 
+## [v0.3.3] - 2026-12-26
+
+新增 **AI 配音声纹与营销话术联合守卫**、**B 站播放页/全屏快捷采集按钮**、**512×512 六姿态高清桌宠阵容**、**75%–220% 无级桌宠缩放**，以及多图/GIF 主题包工坊升级。
+
+### Added
+- **L3 AI 配音声纹 & 语音/音乐自动分流引擎**
+  - 新增 64 维滑动窗口（2.2s / 1.1s 步长）说话人声纹引擎（`src/engine/voiceprint.ts`）与内置 AI 音色预设（`src/engine/voiceprint-presets.default.json`，支持 `联合 / 强拦 / 关` 独立策略）。
+  - 实现基于 4Hz 音节调制能量与静音停顿比的语音/音乐判别器（SMD），卡片一键「听声」自动分流纯人声至 AI 音色库、配乐至 BGM 库，并在 5 秒撤销提示条上支持一键改存另一库。
+  - 新增跨平台伪因果/鸡汤营销话术结构规则（`src/engine/signal-rules.default.json`）与音频客观评测基准 `pnpm bench:audio`（[docs/research/audio-voiceprint-benchmark-log.md](docs/research/audio-voiceprint-benchmark-log.md)）。
+  - B 站首页支持点前流式 128 KB DASH 音频预听（自动跳过 CORS 预检并带 `412`/`429` 冷却），BGM 与 AI 音色库统一为 `联合 | 强拦 | ×` 行交互。
+- **B 站播放页 & 全屏快捷按钮 + 小窝已投喂样本管理**
+  - 在 B 站视频播放页工具栏与全屏/网页全屏右上角新增波形「听声」与爪印「投喂」快捷按钮。
+  - 小窝页新增可折叠、可搜索、分页（20 条/页）的「已投喂样本」管理器，支持硬删除并同步云端墓碑。
+- **512×512 六姿态高清桌宠阵容 & 无级缩放**
+  - 新增/重制 7 套 512×512 透明底六姿态精灵（`idle / curious / happy / listening / disgusted / sleeping`）：**皮卡丘**、**大肥鱼**、**Claude大小姐**、**GPT龙娘 Ⅰ / Ⅱ**、**初音未来**（耳机指挥棒听歌 + 靠葱待机打盹）、**Gemini猫猫**（异色瞳古灵精怪猫耳少女），并统一手账色板与 1.8px 线性借代图标。
+  - 新增持久化桌宠缩放配置 `petScale`（`75%–220%`，默认 **`120%`**，滑块步进 `5%`，悬停 `Alt + 滚轮` 步进 `10%`）。
+  - 自定义皮肤工坊升级至 `512×512`，支持多姿态图片、动态 GIF/WebP 与 `at-pet-theme-pack/v2` JSON 主题包导入导出。
+- **Chrome Web Store 打包支持**
+  - `wxt.config.ts` 新增 `CWS=1` 环境变量开关，商店打包时自动省略 `manifest.key`。
+
+### Fixed
+- 用 `AudioWorkletNode` 替换已弃用的 `ScriptProcessorNode`，并将 CDN 媒体请求改为 `credentials: 'omit'`，消除 Chrome 扩展控制台警告与 PCDN CORS 报错。
+- 统一卡片拦截遮罩为单枚举命中标签（`语义命中 / 听觉命中 / 规则命中 / 手动投喂`）与皮肤 `uiTokens` 色板，理清小窝 / 记忆 / 设置三页边界。
+- 修复「今日藏进小窝」计数回跳与自动预听队列中桌宠听歌姿态频繁闪烁的问题。
+
 ## [v0.3.2] - 2026-12-20
 
 ### Added
