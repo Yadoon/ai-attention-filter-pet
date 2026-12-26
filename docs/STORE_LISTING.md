@@ -75,7 +75,8 @@ AT Pet 是一个完全在浏览器内本地运行的内容偏好助手，支持 
    pnpm submit:init
    ```
    按交互提示选择 **Chrome Web Store**，脚本会引导你在 Google Cloud Console 开启 Chrome Web Store API 并生成 OAuth 凭据，结果保存在本地 `.env.submit`（已加入 `.gitignore`，不会提交）。
-2. **填入 GitHub Secrets**：打开 GitHub 仓库 → **Settings → Secrets and variables → Actions → New repository secret**，把 `.env.submit` 里的 4 个值依次添加进去：
+2. **填入 GitHub Secrets**：打开 GitHub 仓库 → **Settings → Secrets and variables → Actions → New repository secret**，依次添加 5 个值：
+   - `CHROME_PUBLISHER_ID`（Chrome 开发者后台 →「账号 / Account」页里的发布者 ID，或后台网址 `devconsole/<PUBLISHER_ID>/` 中的 UUID）
    - `CHROME_EXTENSION_ID`（商店后台 URL 里的 32 位扩展 ID）
    - `CHROME_CLIENT_ID`
    - `CHROME_CLIENT_SECRET`
