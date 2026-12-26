@@ -11,6 +11,7 @@
     "build": "pnpm copy:ort && wxt build",
     "build:firefox": "pnpm copy:ort && wxt build -b firefox",
     "zip": "pnpm copy:ort && wxt zip",
+    "submit:init": "wxt submit init",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
