@@ -10,8 +10,9 @@ import {
 import { DEFAULT_FILTER_CONFIG } from '@/types/item';
 
 describe('sync-codec', () => {
-  it('round-trips vectors, rules, BGM fingerprints, configTs, and tombstones', () => {
+  it('round-trips vectors, rules, BGM fingerprints, voiceprints, configTs, and tombstones', () => {
     const { e, a } = encodeQuantizedEmbedding([0.6, -0.8, 0, 0.25]);
+    const vpEnc = encodeQuantizedEmbedding([0.2, 0.5, -0.7, 0.4]);
     const snapshot: SyncSnapshot = {
       version: 1,
       updatedAt: 1_700_000_000_000,
@@ -42,16 +43,31 @@ describe('sync-codec', () => {
           c: 1_700_000_000_000,
         },
       ],
+      voiceprints: [
+        {
+          id: 'vp:1',
+          l: '手动采集音色',
+          s: 'p',
+          m: 'd',
+          e: vpEnc.e,
+          a: vpEnc.a,
+          n: 3,
+          c: 1_700_000_000_000,
+          u: 1_700_000_000_900,
+        },
+      ],
       tombstones: {
         v: { 'neg:bilibili:BV_deleted': 1_700_000_001_000 },
         r: { 'keyword:已删词': 1_700_000_002_000 },
         b: { 'bgm:old': 1_700_000_003_000 },
+        vp: { 'vp:old': 1_700_000_004_000 },
       },
     };
 
-    const { items, chunkCount, bgmChunkCount } = packSyncSnapshot(snapshot);
+    const { items, chunkCount, bgmChunkCount, vpChunkCount } = packSyncSnapshot(snapshot);
     expect(chunkCount).toBe(1);
     expect(bgmChunkCount).toBe(1);
+    expect(vpChunkCount).toBe(1);
 
     const unpacked = unpackSyncSnapshot(items);
     expect(unpacked).not.toBeNull();
@@ -65,12 +81,24 @@ describe('sync-codec', () => {
     expect(unpacked?.vectors).toHaveLength(1);
     expect(unpacked?.vectors[0].w).toBe(0.8);
     expect(unpacked?.bgmFingerprints).toHaveLength(1);
+    expect(unpacked?.voiceprints).toHaveLength(1);
+    expect(unpacked?.voiceprints?.[0]).toMatchObject({
+      id: 'vp:1',
+      l: '手动采集音色',
+      s: 'p',
+      m: 'd',
+      n: 3,
+      u: 1_700_000_000_900,
+    });
     expect(unpacked?.tombstones?.v?.['neg:bilibili:BV_deleted']).toBe(1_700_000_001_000);
     expect(unpacked?.tombstones?.r?.['keyword:已删词']).toBe(1_700_000_002_000);
     expect(unpacked?.tombstones?.b?.['bgm:old']).toBe(1_700_000_003_000);
+    expect(unpacked?.tombstones?.vp?.['vp:old']).toBe(1_700_000_004_000);
 
     const decoded = decodeQuantizedEmbedding(unpacked!.bgmFingerprints![0].e, unpacked!.bgmFingerprints![0].a);
     expect(decoded.length).toBe(4);
+    const decodedVp = decodeQuantizedEmbedding(unpacked!.voiceprints![0].e, unpacked!.voiceprints![0].a);
+    expect(decodedVp.length).toBe(4);
   });
 
   it('merges config edits across devices at field level without clobbering unrelated fields', () => {

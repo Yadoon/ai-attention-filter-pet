@@ -12,9 +12,11 @@ import {
 import {
   MAX_BGM_CHUNKS,
   MAX_VECTOR_CHUNKS,
+  MAX_VP_CHUNKS,
   SYNC_BGM_CHUNK_PREFIX,
   SYNC_CHUNK_PREFIX,
   SYNC_META_KEY,
+  SYNC_VP_CHUNK_PREFIX,
   getAllSyncKeys,
   packSyncSnapshot,
   unpackSyncSnapshot,
@@ -150,6 +152,7 @@ const MUTATING_TYPES = new Set([
   'ADD_VOICEPRINT',
   'REMOVE_VOICEPRINT',
   'SET_VOICEPRINT_SEVERITY',
+  'CONVERT_AUDIO_SAMPLE',
   'IMPORT_DATA',
 ]);
 
@@ -203,15 +206,26 @@ async function sendToOffscreen<T = unknown>(
 async function pullFromChromeSync(): Promise<{
   pulledVectors: number;
   pulledBgm: number;
+  pulledVoiceprints: number;
   remoteVectors: number;
 }> {
-  if (!browser.storage?.sync) return { pulledVectors: 0, pulledBgm: 0, remoteVectors: 0 };
+  if (!browser.storage?.sync) {
+    return { pulledVectors: 0, pulledBgm: 0, pulledVoiceprints: 0, remoteVectors: 0 };
+  }
   try {
     const raw = (await browser.storage.sync.get(getAllSyncKeys())) as Record<string, unknown>;
     const snapshot = unpackSyncSnapshot(raw);
-    if (!snapshot) return { pulledVectors: 0, pulledBgm: 0, remoteVectors: 0 };
+    if (!snapshot) {
+      return { pulledVectors: 0, pulledBgm: 0, pulledVoiceprints: 0, remoteVectors: 0 };
+    }
     const res = await sendToOffscreen<
-      { ok?: boolean; pulledVectors?: number; pulledBgm?: number } | undefined
+      | {
+          ok?: boolean;
+          pulledVectors?: number;
+          pulledBgm?: number;
+          pulledVoiceprints?: number;
+        }
+      | undefined
     >({
       type: 'APPLY_SYNC_SNAPSHOT',
       snapshot,
@@ -219,18 +233,21 @@ async function pullFromChromeSync(): Promise<{
     return {
       pulledVectors: res?.pulledVectors ?? 0,
       pulledBgm: res?.pulledBgm ?? 0,
+      pulledVoiceprints: res?.pulledVoiceprints ?? 0,
       remoteVectors: snapshot.vectors.length,
     };
   } catch (err) {
     console.warn('[AFP] Failed to pull from chrome.storage.sync:', err);
-    return { pulledVectors: 0, pulledBgm: 0, remoteVectors: 0 };
+    return { pulledVectors: 0, pulledBgm: 0, pulledVoiceprints: 0, remoteVectors: 0 };
   }
 }
 
 async function pushToChromeSync(
   options: { pullBeforePush?: boolean } = {},
-): Promise<{ syncedVectors: number; syncedBgm: number }> {
-  if (!browser.storage?.sync) return { syncedVectors: 0, syncedBgm: 0 };
+): Promise<{ syncedVectors: number; syncedBgm: number; syncedVoiceprints: number }> {
+  if (!browser.storage?.sync) {
+    return { syncedVectors: 0, syncedBgm: 0, syncedVoiceprints: 0 };
+  }
   try {
     // Always merge remote changes before pushing so a fresh/stale device never
     // overwrites another device's cloud snapshot.
@@ -242,9 +259,11 @@ async function pushToChromeSync(
     >({
       type: 'GET_SYNC_SNAPSHOT',
     });
-    if (!res?.ok || !res.snapshot) return { syncedVectors: 0, syncedBgm: 0 };
+    if (!res?.ok || !res.snapshot) {
+      return { syncedVectors: 0, syncedBgm: 0, syncedVoiceprints: 0 };
+    }
 
-    const { items, chunkCount, bgmChunkCount } = packSyncSnapshot(res.snapshot);
+    const { items, chunkCount, bgmChunkCount, vpChunkCount } = packSyncSnapshot(res.snapshot);
     lastPushedAt = res.snapshot.updatedAt;
     await browser.storage.sync.set(items);
 
@@ -256,16 +275,20 @@ async function pushToChromeSync(
     for (let i = bgmChunkCount; i < MAX_BGM_CHUNKS; i++) {
       staleKeys.push(`${SYNC_BGM_CHUNK_PREFIX}${i}`);
     }
+    for (let i = vpChunkCount; i < MAX_VP_CHUNKS; i++) {
+      staleKeys.push(`${SYNC_VP_CHUNK_PREFIX}${i}`);
+    }
     if (staleKeys.length > 0) {
       await browser.storage.sync.remove(staleKeys);
     }
     return {
       syncedVectors: res.snapshot.vectors.length,
       syncedBgm: res.snapshot.bgmFingerprints?.length ?? 0,
+      syncedVoiceprints: res.snapshot.voiceprints?.length ?? 0,
     };
   } catch (err) {
     console.warn('[AFP] Failed to push to chrome.storage.sync:', err);
-    return { syncedVectors: 0, syncedBgm: 0 };
+    return { syncedVectors: 0, syncedBgm: 0, syncedVoiceprints: 0 };
   }
 }
 
@@ -468,7 +491,8 @@ export default defineBackground(() => {
       const direction = message.direction ?? 'both';
       (async () => {
         try {
-          const { pulledVectors, pulledBgm, remoteVectors } = await pullFromChromeSync();
+          const { pulledVectors, pulledBgm, pulledVoiceprints, remoteVectors } =
+            await pullFromChromeSync();
           if (direction === 'pull') {
             const res: SyncNowResponse = {
               ok: true,
@@ -477,11 +501,14 @@ export default defineBackground(() => {
               pulledVectors,
               remoteVectors,
               pulledBgm,
+              pulledVoiceprints,
             };
             sendResponse(res);
             return;
           }
-          const { syncedVectors, syncedBgm } = await pushToChromeSync({ pullBeforePush: false });
+          const { syncedVectors, syncedBgm, syncedVoiceprints } = await pushToChromeSync({
+            pullBeforePush: false,
+          });
           const res: SyncNowResponse = {
             ok: true,
             direction: 'both',
@@ -490,6 +517,8 @@ export default defineBackground(() => {
             remoteVectors,
             syncedBgm,
             pulledBgm,
+            syncedVoiceprints,
+            pulledVoiceprints,
           };
           sendResponse(res);
         } catch (err) {
@@ -500,6 +529,8 @@ export default defineBackground(() => {
             pulledVectors: 0,
             syncedBgm: 0,
             pulledBgm: 0,
+            syncedVoiceprints: 0,
+            pulledVoiceprints: 0,
             error: err instanceof Error ? err.message : '云同步失败',
           };
           sendResponse(res);
@@ -532,6 +563,7 @@ export default defineBackground(() => {
       'REMOVE_VOICEPRINT',
       'SET_VOICEPRINT_SEVERITY',
       'MATCH_VOICEPRINT',
+      'CONVERT_AUDIO_SAMPLE',
     ]);
     if (!message || !validTypes.has(message.type)) return false;
 

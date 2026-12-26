@@ -42,6 +42,26 @@ export interface SyncedBgmItem {
   c: number;
 }
 
+export interface SyncedVoiceprintItem {
+  id: string;
+  /** Label (truncated to 40 chars). */
+  l: string;
+  /** 'b' = block, 'p' = penalty */
+  s: 'b' | 'p';
+  /** 'n' = neural, 'd' = dsp (64-dim) */
+  m: 'n' | 'd';
+  /** Base64-encoded Int8 quantized embedding. */
+  e: string;
+  /** Quantization scale (max absolute value in original L2-normalized vector). */
+  a: number;
+  /** Number of merged samples (defaults to 1). */
+  n?: number;
+  /** Created timestamp. */
+  c: number;
+  /** Updated timestamp. */
+  u: number;
+}
+
 export interface SyncTombstones {
   /** Deleted vector IDs -> deletedAt ms */
   v?: Record<string, number>;
@@ -49,6 +69,8 @@ export interface SyncTombstones {
   r?: Record<string, number>;
   /** Deleted BGM fingerprint IDs -> deletedAt ms */
   b?: Record<string, number>;
+  /** Deleted voiceprint IDs -> deletedAt ms */
+  vp?: Record<string, number>;
 }
 
 export interface SyncSnapshot {
@@ -61,6 +83,7 @@ export interface SyncSnapshot {
   rules: SyncedRuleItem[];
   vectors: SyncedVectorItem[];
   bgmFingerprints?: SyncedBgmItem[];
+  voiceprints?: SyncedVoiceprintItem[];
   tombstones?: SyncTombstones;
 }
 
@@ -119,8 +142,10 @@ export function mergeConfigFieldLww(
 export const SYNC_META_KEY = 'afp_sync_meta';
 export const SYNC_CHUNK_PREFIX = 'afp_sync_v_';
 export const SYNC_BGM_CHUNK_PREFIX = 'afp_sync_b_';
+export const SYNC_VP_CHUNK_PREFIX = 'afp_sync_vp_';
 export const MAX_VECTOR_CHUNKS = 10;
 export const MAX_BGM_CHUNKS = 3;
+export const MAX_VP_CHUNKS = 3;
 const MAX_CHUNK_BYTES = 6600; // Safely under chrome.storage.sync's 8192-byte per-item limit.
 
 export function encodeQuantizedEmbedding(embedding: number[]): { e: string; a: number } {
@@ -173,6 +198,7 @@ export function packSyncSnapshot(snapshot: SyncSnapshot): {
   items: Record<string, unknown>;
   chunkCount: number;
   bgmChunkCount: number;
+  vpChunkCount: number;
 } {
   // Prioritize positive anchors and most recently hit negative anchors if space is tight.
   const sortedVectors = [...snapshot.vectors].sort((a, b) => {
@@ -233,6 +259,34 @@ export function packSyncSnapshot(snapshot: SyncSnapshot): {
     bgmChunks.push(curBgm);
   }
 
+  // Pack custom voiceprints into dedicated chunks (newest updated first).
+  const sortedVp = [...(snapshot.voiceprints ?? [])].sort(
+    (a, b) => Math.max(b.u, b.c) - Math.max(a.u, a.c),
+  );
+  const vpChunks: SyncedVoiceprintItem[][] = [];
+  let curVp: SyncedVoiceprintItem[] = [];
+  let curVpBytes = 2;
+
+  for (const vp of sortedVp) {
+    const compact: SyncedVoiceprintItem = {
+      ...vp,
+      l: vp.l.slice(0, 40),
+    };
+    const itemBytes = byteLength(JSON.stringify(compact)) + 1;
+    if (curVp.length > 0 && curVpBytes + itemBytes > MAX_CHUNK_BYTES) {
+      vpChunks.push(curVp);
+      if (vpChunks.length >= MAX_VP_CHUNKS) break;
+      curVp = [compact];
+      curVpBytes = 2 + itemBytes;
+    } else {
+      curVp.push(compact);
+      curVpBytes += itemBytes;
+    }
+  }
+  if (curVp.length > 0 && vpChunks.length < MAX_VP_CHUNKS) {
+    vpChunks.push(curVp);
+  }
+
   // Keep rules & tombstones compact within meta item (< 6.6 KB).
   const safeRules: SyncedRuleItem[] = [];
   const safeTombstones: SyncTombstones = {};
@@ -249,6 +303,7 @@ export function packSyncSnapshot(snapshot: SyncSnapshot): {
     rules: safeRules,
     chunkCount: chunks.length,
     bgmChunkCount: bgmChunks.length,
+    vpChunkCount: vpChunks.length,
   };
   for (const rule of snapshot.rules) {
     safeRules.push(rule);
@@ -260,8 +315,8 @@ export function packSyncSnapshot(snapshot: SyncSnapshot): {
 
   // Pack most recent tombstones if space remains in meta item.
   if (snapshot.tombstones) {
-    const entries: Array<{ bucket: 'v' | 'r' | 'b'; key: string; ts: number }> = [];
-    for (const bucket of ['v', 'r', 'b'] as const) {
+    const entries: Array<{ bucket: 'v' | 'r' | 'b' | 'vp'; key: string; ts: number }> = [];
+    for (const bucket of ['v', 'r', 'b', 'vp'] as const) {
       const map = snapshot.tombstones[bucket];
       if (!map) continue;
       for (const [key, ts] of Object.entries(map)) {
@@ -299,8 +354,16 @@ export function packSyncSnapshot(snapshot: SyncSnapshot): {
   for (let i = 0; i < bgmChunks.length; i++) {
     items[`${SYNC_BGM_CHUNK_PREFIX}${i}`] = bgmChunks[i];
   }
+  for (let i = 0; i < vpChunks.length; i++) {
+    items[`${SYNC_VP_CHUNK_PREFIX}${i}`] = vpChunks[i];
+  }
 
-  return { items, chunkCount: chunks.length, bgmChunkCount: bgmChunks.length };
+  return {
+    items,
+    chunkCount: chunks.length,
+    bgmChunkCount: bgmChunks.length,
+    vpChunkCount: vpChunks.length,
+  };
 }
 
 /**
@@ -319,6 +382,7 @@ export function unpackSyncSnapshot(
         rules?: SyncedRuleItem[];
         chunkCount?: number;
         bgmChunkCount?: number;
+        vpChunkCount?: number;
         tombstones?: SyncTombstones;
       }
     | undefined;
@@ -357,6 +421,23 @@ export function unpackSyncSnapshot(
     }
   }
 
+  const vpChunkCount = Math.min(MAX_VP_CHUNKS, Math.max(0, Number(meta.vpChunkCount ?? 0)));
+  const voiceprints: SyncedVoiceprintItem[] = [];
+  for (let i = 0; i < vpChunkCount; i++) {
+    const chunk = raw[`${SYNC_VP_CHUNK_PREFIX}${i}`];
+    if (Array.isArray(chunk)) {
+      for (const item of chunk) {
+        if (
+          item &&
+          typeof (item as SyncedVoiceprintItem).id === 'string' &&
+          typeof (item as SyncedVoiceprintItem).e === 'string'
+        ) {
+          voiceprints.push(item as SyncedVoiceprintItem);
+        }
+      }
+    }
+  }
+
   return {
     version: 1,
     updatedAt: meta.updatedAt,
@@ -366,6 +447,7 @@ export function unpackSyncSnapshot(
     rules: Array.isArray(meta.rules) ? meta.rules : [],
     vectors,
     bgmFingerprints,
+    voiceprints,
     tombstones: meta.tombstones && typeof meta.tombstones === 'object' ? meta.tombstones : undefined,
   };
 }
@@ -377,6 +459,9 @@ export function getAllSyncKeys(): string[] {
   }
   for (let i = 0; i < MAX_BGM_CHUNKS; i++) {
     keys.push(`${SYNC_BGM_CHUNK_PREFIX}${i}`);
+  }
+  for (let i = 0; i < MAX_VP_CHUNKS; i++) {
+    keys.push(`${SYNC_VP_CHUNK_PREFIX}${i}`);
   }
   return keys;
 }

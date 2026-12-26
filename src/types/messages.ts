@@ -68,6 +68,16 @@ export type ExtensionMessage =
   | { type: 'REMOVE_VOICEPRINT'; id: string }
   | { type: 'SET_VOICEPRINT_SEVERITY'; id: string; severity: 'block' | 'penalty' | 'off' }
   | { type: 'MATCH_VOICEPRINT'; windows: number[][]; title?: string; author?: string }
+  | {
+      type: 'CONVERT_AUDIO_SAMPLE';
+      direction: 'voiceprint_to_bgm' | 'bgm_to_voiceprint';
+      sourceId: string;
+      label: string;
+      severity?: 'block' | 'penalty';
+      embedding: number[];
+      pcmInt16?: number[];
+      sourceItemId?: string;
+    }
   | { type: 'GET_SPONSOR_SEGMENTS'; bvid: string }
   | { type: 'FETCH_MEDIA_RANGE'; url: string; maxBytes?: number }
   | { type: 'GET_UPDATE_NOTICE' }
@@ -218,6 +228,7 @@ export type ImportDataResponse = {
   importedVectors: number;
   importedRules: number;
   importedBgm?: number;
+  importedVoiceprints?: number;
   error?: string;
 };
 
@@ -229,6 +240,15 @@ export type SyncNowResponse = {
   remoteVectors?: number;
   syncedBgm?: number;
   pulledBgm?: number;
+  syncedVoiceprints?: number;
+  pulledVoiceprints?: number;
+  error?: string;
+};
+
+export type ConvertAudioSampleResponse = {
+  ok: boolean;
+  id?: string;
+  embedder?: 'dsp' | 'clap' | 'neural';
   error?: string;
 };
 
