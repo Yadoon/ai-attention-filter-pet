@@ -151,6 +151,7 @@ activemq-data/
 
 # Environments
 .env
+.env.submit
 .envrc
 .venv
 env/

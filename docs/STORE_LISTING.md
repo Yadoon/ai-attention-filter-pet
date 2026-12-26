@@ -66,6 +66,33 @@ AT Pet 是一个完全在浏览器内本地运行的内容偏好助手，支持 
 
 ## 提交流程
 
+### 方式 A：GitHub Actions 自动发布（推荐，配置一次后永久生效）
+
+本项目已在 `.github/workflows/build.yml` 中接入 `wxt submit`。配置好以下 4 个 GitHub Repository Secrets 后，每次只需推送版本 tag（如 `git tag v0.3.4 && git push origin v0.3.4`），CI 会自动：**类型检查 + 单元测试 → 打包发布 GitHub Release（含固定 `key`）→ 自动以 `CWS=1` 重新打包并上传提审至 Chrome Web Store**。
+
+1. **本地一键获取凭据**：在项目根目录运行：
+   ```bash
+   pnpm submit:init
+   ```
+   按交互提示选择 **Chrome Web Store**，脚本会引导你在 Google Cloud Console 开启 Chrome Web Store API 并生成 OAuth 凭据，结果保存在本地 `.env.submit`（已加入 `.gitignore`，不会提交）。
+2. **填入 GitHub Secrets**：打开 GitHub 仓库 → **Settings → Secrets and variables → Actions → New repository secret**，把 `.env.submit` 里的 4 个值依次添加进去：
+   - `CHROME_EXTENSION_ID`（商店后台 URL 里的 32 位扩展 ID）
+   - `CHROME_CLIENT_ID`
+   - `CHROME_CLIENT_SECRET`
+   - `CHROME_REFRESH_TOKEN`
+3. **验证配置（不真提审）**：在 GitHub 仓库 **Actions → Build & Package Chrome Extension → Run workflow**，勾选 `submit_cws` 和 `dry_run` 跑一次，绿色通过即配置成功。
+4. **日常发版**：
+   ```bash
+   # 1. 递增 package.json 中的 version 并提交合并到 main
+   # 2. 打 tag 并推送（自动发 GitHub Release + 自动提交 Chrome 商店审核）
+   git tag v0.3.4
+   git push origin v0.3.4
+   ```
+
+> 若尚未配置这 4 个 Secrets，打 tag 时工作流会自动跳过商店提审并打印 warning，不影响 GitHub Release 正常发布。
+
+### 方式 B：手动打包上传（首次上架或临时兜底）
+
 1. 使用 `CWS=1` 生成商店专用包（省略 `manifest.key`，避免商店拒收）：
    - PowerShell：`$env:CWS="1"; node scripts/copy-ort.mjs; .\node_modules\.bin\wxt.cmd zip; $env:CWS=$null`
    - macOS / Linux：`CWS=1 pnpm zip`
