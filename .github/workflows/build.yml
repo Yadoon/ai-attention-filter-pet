@@ -71,24 +71,25 @@ jobs:
       - name: Build & Submit to Chrome Web Store
         if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.submit_cws)
         env:
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
           CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
           CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
           CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
           CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          if [ -z "$CHROME_EXTENSION_ID" ] || [ -z "$CHROME_CLIENT_ID" ] || [ -z "$CHROME_CLIENT_SECRET" ] || [ -z "$CHROME_REFRESH_TOKEN" ]; then
-            echo "::warning::Chrome Web Store secrets (CHROME_EXTENSION_ID / CHROME_CLIENT_ID / CHROME_CLIENT_SECRET / CHROME_REFRESH_TOKEN) are not fully configured. Skipping CWS submission."
+          if [ -z "$CHROME_PUBLISHER_ID" ] || [ -z "$CHROME_EXTENSION_ID" ] || [ -z "$CHROME_CLIENT_ID" ] || [ -z "$CHROME_CLIENT_SECRET" ] || [ -z "$CHROME_REFRESH_TOKEN" ]; then
+            echo "::warning::Chrome Web Store secrets (CHROME_PUBLISHER_ID / CHROME_EXTENSION_ID / CHROME_CLIENT_ID / CHROME_CLIENT_SECRET / CHROME_REFRESH_TOKEN) are not fully configured. Skipping CWS submission."
             exit 0
           fi
 
           rm -rf .output
           CWS=1 pnpm zip
           ZIP_FILE=$(ls .output/*-chrome.zip | head -n 1)
-          echo "Submitting $ZIP_FILE to Chrome Web Store..."
+          echo "Submitting $ZIP_FILE to Chrome Web Store (API v2)..."
 
           if [ "$DRY_RUN" = "true" ]; then
-            pnpm exec wxt submit --dry-run --chrome-zip "$ZIP_FILE"
+            node scripts/submit-cws.mjs --zip "$ZIP_FILE" --dry-run
           else
-            pnpm exec wxt submit --chrome-zip "$ZIP_FILE"
+            node scripts/submit-cws.mjs --zip "$ZIP_FILE"
           fi
