@@ -9,10 +9,10 @@
 一款面向个人注意力主权的 **100% 纯本地 AI 浏览器扩展与伴生数字桌宠**（Chrome / Edge MV3），现已覆盖 **B 站 / 小红书 / 抖音网页版**。  
 通过“投喂 / 纠偏”学习你的真实品味，在刷信息流与短视频时默默替你挡掉营销号、软广与洗脑 BGM——**零后端服务器、零 API 费用、隐私完全留在本地**。
 
-[![Release](https://img.shields.io/badge/release-v0.3.3-38bdf8?style=flat-square)](https://github.com/Yadoon/ai-attention-filter-pet/releases/tag/v0.3.3)
+[![Release](https://img.shields.io/badge/release-v0.3.4-38bdf8?style=flat-square)](https://github.com/Yadoon/ai-attention-filter-pet/releases/tag/v0.3.4)
 [![Manifest V3](https://img.shields.io/badge/Chrome%20%2F%20Edge-MV3-34d399?style=flat-square)](docs/USER_GUIDE.md)
 [![Local AI](https://img.shields.io/badge/Local%20AI-WASM%20q8%20%2B%20Voiceprint%20%2B%20CLAP-a78bfa?style=flat-square)](docs/research/memory-benchmark-log.md)
-[![Tests](https://img.shields.io/badge/Tests-28%20passed-22c55e?style=flat-square)](tests/engine.test.ts)
+[![Tests](https://img.shields.io/badge/Tests-36%20passed-22c55e?style=flat-square)](tests/engine.test.ts)
 [![Benchmark](https://img.shields.io/badge/Benchmark-MicroLens--1M%20%26%20CHASM%20%26%20Audio-f59e0b?style=flat-square)](docs/research/memory-benchmark-log.md)
 
 [快速开始](#-快速开始) · [效果演示](#-核心特性演示) · [客观评测](#-公开数据集客观评测microlens-1m) · [使用指南](docs/USER_GUIDE.md) · [更新日志](CHANGELOG.md)
@@ -121,7 +121,7 @@ pnpm build
 ### 常用开发与验证命令
 ```bash
 pnpm typecheck        # TypeScript 严格类型检查
-pnpm test             # 运行单元测试（28 个用例）
+pnpm test             # 运行单元测试（36 个用例）
 pnpm bench:memory     # 运行 MicroLens-1M 离线客观评测（首次自动下载数据集）
 pnpm bench:xhs-softad # 运行 NeurIPS 2025 CHASM 小红书软广评测
 pnpm bench:audio      # 运行 AI 音色 / 语音-音乐判别离线评测

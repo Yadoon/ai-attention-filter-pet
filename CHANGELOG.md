@@ -2,6 +2,25 @@
 
 All notable changes to **AT Pet** will be documented in this file.
 
+## [v0.3.4] - 2026-12-27
+
+修复 **B 站音色/配乐改存原子性** 与 **手动采集音色的 JSON 备份 / Chrome 云同步**，新增 **克制版更新提醒**、**GitHub Actions 自动提交 Chrome 商店流水线**，并重绘优化 **大肥鱼** 与 **皮卡丘** 六姿态精灵。
+
+### Added
+- **克制版扩展内更新提醒**（零新增权限）
+  - 升级完成后，下次打开桌宠「小窝」顶部展示一次性平滑升级轻横幅（含更新日志链接，点 `×` 关闭不再打扰）。
+  - 手动解压安装版每 24 小时最多静默检查一次 GitHub Latest Release，发现新版时提示下载覆盖更新（商店版自动静默更新，不发额外请求）。
+  - 设置页底部新增当前版本号与更新日志入口。
+- **GitHub Actions 自动发布 Chrome Web Store**
+  - `.github/workflows/build.yml` 接入 `wxt submit`，推送 `v*` tag 自动完成类型检查、单元测试、GitHub Release 发布，并以 `CWS=1` 重新打包自动上传提交 Chrome 商店审核。
+
+### Changed
+- **桌宠美术优化**：重绘优化 **大肥鱼（DeepSeek 鲨鱼）** 与 **皮卡丘** 全套 6 姿态高清透明底精灵。
+
+### Fixed
+- **B 站「改存为音色 / 改存为配乐」原子事务化**：新增 `CONVERT_AUDIO_SAMPLE` 与 `convertAudioSampleAtomic()`，在单次 Dexie 读写事务内先写目标表再删源表，任意步骤失败自动完整回滚，前端严格校验返回结果并在失败时保留原记录。
+- **手动采集 AI 音色纳入 JSON 备份与 Chrome 云同步**：`EXPORT_DATA` / `IMPORT_DATA` 完整支持 `voiceprints` 表（单次事务）；Chrome 云同步新增 `afp_sync_vp_0..2` Int8 量化分片与 `tombstones.vp` 删除墓碑；新增 `tests/data-ops.test.ts` 与 `tests/sync-codec.test.ts` 端到端回归测试。
+
 ## [v0.3.3] - 2026-12-26
 
 新增 **AI 配音声纹与营销话术联合守卫**、**B 站播放页/全屏快捷采集按钮**、**512×512 六姿态高清桌宠阵容**、**75%–220% 无级桌宠缩放**，以及多图/GIF 主题包工坊升级。
