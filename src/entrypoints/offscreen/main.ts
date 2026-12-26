@@ -35,6 +35,11 @@ import { NgramEmbeddingProvider } from '@/engine/ngram-embedder';
 import { evaluateBatch } from '@/engine/pipeline';
 import { db, todayKey } from '@/storage/db';
 import {
+  convertAudioSampleAtomic,
+  exportPetDataFromDb,
+  importPetDataIntoDb,
+} from '@/storage/data-ops';
+import {
   decodeQuantizedEmbedding,
   encodeQuantizedEmbedding,
   mergeConfigFieldLww,
@@ -476,6 +481,7 @@ interface LocalSyncState {
     v: Record<string, number>;
     r: Record<string, number>;
     b: Record<string, number>;
+    vp: Record<string, number>;
   };
 }
 
@@ -492,20 +498,21 @@ function readLocalSyncState(): LocalSyncState {
           v: parsed.tombstones?.v && typeof parsed.tombstones.v === 'object' ? parsed.tombstones.v : {},
           r: parsed.tombstones?.r && typeof parsed.tombstones.r === 'object' ? parsed.tombstones.r : {},
           b: parsed.tombstones?.b && typeof parsed.tombstones.b === 'object' ? parsed.tombstones.b : {},
+          vp: parsed.tombstones?.vp && typeof parsed.tombstones.vp === 'object' ? parsed.tombstones.vp : {},
         },
       };
     }
   } catch {
     // Ignore malformed storage.
   }
-  return { configUpdatedAt: 0, configTs: {}, tombstones: { v: {}, r: {}, b: {} } };
+  return { configUpdatedAt: 0, configTs: {}, tombstones: { v: {}, r: {}, b: {}, vp: {} } };
 }
 
 let localSyncState: LocalSyncState = readLocalSyncState();
 
 function persistLocalSyncState(): void {
   const cutoff = Date.now() - TOMBSTONE_TTL_MS;
-  for (const bucket of ['v', 'r', 'b'] as const) {
+  for (const bucket of ['v', 'r', 'b', 'vp'] as const) {
     for (const [k, ts] of Object.entries(localSyncState.tombstones[bucket])) {
       if (typeof ts !== 'number' || ts < cutoff) {
         delete localSyncState.tombstones[bucket][k];
@@ -519,12 +526,12 @@ function persistLocalSyncState(): void {
   }
 }
 
-function recordTombstone(bucket: 'v' | 'r' | 'b', key: string, ts = Date.now()): void {
+function recordTombstone(bucket: 'v' | 'r' | 'b' | 'vp', key: string, ts = Date.now()): void {
   localSyncState.tombstones[bucket][key] = Math.max(localSyncState.tombstones[bucket][key] ?? 0, ts);
   persistLocalSyncState();
 }
 
-function clearTombstone(bucket: 'v' | 'r' | 'b', key: string): void {
+function clearTombstone(bucket: 'v' | 'r' | 'b' | 'vp', key: string): void {
   if (key in localSyncState.tombstones[bucket]) {
     delete localSyncState.tombstones[bucket][key];
     persistLocalSyncState();
@@ -534,7 +541,7 @@ function clearTombstone(bucket: 'v' | 'r' | 'b', key: string): void {
 function mergeRemoteTombstones(remote?: SyncTombstones): void {
   if (!remote) return;
   let changed = false;
-  for (const bucket of ['v', 'r', 'b'] as const) {
+  for (const bucket of ['v', 'r', 'b', 'vp'] as const) {
     const map = remote[bucket];
     if (!map || typeof map !== 'object') continue;
     for (const [k, ts] of Object.entries(map)) {
@@ -1233,12 +1240,14 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
         createdAt: now,
         updatedAt: now,
       });
+      clearTombstone('vp', id);
       await loadStateFromDb();
       return { ok: true, id, sampleCount: 1 };
     }
 
     case 'REMOVE_VOICEPRINT': {
       await db.voiceprints.delete(msg.id);
+      recordTombstone('vp', msg.id);
       await loadStateFromDb();
       return { ok: true };
     }
@@ -1255,6 +1264,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       }
       if (msg.severity === 'off') {
         await db.voiceprints.delete(msg.id);
+        recordTombstone('vp', msg.id);
       } else {
         await db.voiceprints.update(msg.id, {
           severity: msg.severity,
@@ -1263,6 +1273,50 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       }
       await loadStateFromDb();
       return { ok: true };
+    }
+
+    case 'CONVERT_AUDIO_SAMPLE': {
+      let finalEmbedding = msg.embedding;
+      let embedder: 'dsp' | 'clap' | 'neural' = 'dsp';
+
+      // Compute CLAP embedding BEFORE opening the Dexie transaction so the transaction
+      // never awaits non-IndexedDB async work.
+      if (
+        msg.direction === 'voiceprint_to_bgm' &&
+        clapProvider.isReady() &&
+        Array.isArray(msg.pcmInt16) &&
+        msg.pcmInt16.length >= 24_000
+      ) {
+        try {
+          const clapVec = await clapProvider.embedPcmInt16(msg.pcmInt16);
+          finalEmbedding = Array.from(clapVec);
+          embedder = 'clap';
+        } catch (err) {
+          console.warn('[AFP] CLAP embed failed during convert, falling back to DSP:', err);
+        }
+      }
+
+      const result = await convertAudioSampleAtomic(db, {
+        direction: msg.direction,
+        sourceId: msg.sourceId,
+        label: msg.label,
+        severity: msg.severity,
+        embedding: finalEmbedding,
+        embedder,
+        sourceItemId: msg.sourceItemId,
+      });
+
+      if (result.ok && result.id) {
+        if (msg.direction === 'voiceprint_to_bgm') {
+          clearTombstone('b', result.id);
+          recordTombstone('vp', msg.sourceId);
+        } else {
+          clearTombstone('vp', result.id);
+          recordTombstone('b', msg.sourceId);
+        }
+        await loadStateFromDb();
+      }
+      return result;
     }
 
     case 'MATCH_VOICEPRINT': {
@@ -1429,21 +1483,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
     }
 
     case 'EXPORT_DATA': {
-      const [vectors, rules, stats, bgmFingerprints] = await Promise.all([
-        db.vectors.toArray(),
-        db.rules.toArray(),
-        db.stats.toArray(),
-        db.bgmFingerprints.toArray(),
-      ]);
-      const data: PetDataBackup = {
-        schemaVersion: 1,
-        exportedAt: new Date().toISOString(),
-        config,
-        vectors,
-        rules,
-        stats,
-        bgmFingerprints,
-      };
+      const data = await exportPetDataFromDb(db, config);
       const res: ExportDataResponse = { ok: true, data };
       return res;
     }
@@ -1456,81 +1496,17 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
           importedVectors: 0,
           importedRules: 0,
           importedBgm: 0,
+          importedVoiceprints: 0,
           error: '备份文件格式不正确（缺少 vectors 数组）',
         };
         return res;
       }
 
       const mode = msg.mode ?? 'merge';
-      const validVectors = payload.vectors.filter(
-        (v) =>
-          v &&
-          typeof v.id === 'string' &&
-          (v.polarity === 'negative' || v.polarity === 'positive') &&
-          typeof v.text === 'string' &&
-          Array.isArray(v.embedding) &&
-          v.embedding.length > 0,
-      );
-      const validRules = Array.isArray(payload.rules)
-        ? payload.rules.filter(
-            (r) => r && typeof r.kind === 'string' && typeof r.value === 'string',
-          )
-        : [];
-      const validStats = Array.isArray(payload.stats)
-        ? payload.stats.filter((s) => s && typeof s.date === 'string')
-        : [];
-      const validBgm = Array.isArray(payload.bgmFingerprints)
-        ? payload.bgmFingerprints.filter(
-            (b) =>
-              b &&
-              typeof b.id === 'string' &&
-              typeof b.label === 'string' &&
-              Array.isArray(b.embedding) &&
-              b.embedding.length > 0,
-          )
-        : [];
-
-      if (mode === 'replace') {
-        await Promise.all([
-          db.vectors.clear(),
-          db.rules.clear(),
-          db.stats.clear(),
-          db.bgmFingerprints.clear(),
-        ]);
-      }
-
-      if (validVectors.length > 0) {
-        await db.vectors.bulkPut(validVectors);
-      }
-
-      if (validBgm.length > 0) {
-        await db.bgmFingerprints.bulkPut(validBgm);
-      }
-
-      let importedRules = 0;
-      for (const rule of validRules) {
-        const existing = await db.rules
-          .where('[kind+value]')
-          .equals([rule.kind, rule.value])
-          .first();
-        if (!existing) {
-          const { id: _ignored, ...rest } = rule;
-          await db.rules.add(rest);
-          importedRules += 1;
-        }
-      }
-
-      for (const stat of validStats) {
-        const existing = await db.stats.get(stat.date);
-        if (!existing) {
-          await db.stats.put(stat);
-        } else {
-          await db.stats.update(stat.date, {
-            eatenCount: Math.max(existing.eatenCount, stat.eatenCount),
-            spitCount: Math.max(existing.spitCount, stat.spitCount),
-          });
-        }
-      }
+      const imported = await importPetDataIntoDb(db, payload, mode);
+      for (const id of imported.importedVectorIds) clearTombstone('v', id);
+      for (const id of imported.importedBgmIds) clearTombstone('b', id);
+      for (const id of imported.importedVoiceprintIds) clearTombstone('vp', id);
 
       if (payload.config && typeof payload.config === 'object') {
         const importedKeys = Object.keys(payload.config) as Array<keyof FilterConfig>;
@@ -1553,18 +1529,20 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
 
       const res: ImportDataResponse = {
         ok: true,
-        importedVectors: validVectors.length,
-        importedRules,
-        importedBgm: validBgm.length,
+        importedVectors: imported.importedVectors,
+        importedRules: imported.importedRules,
+        importedBgm: imported.importedBgm,
+        importedVoiceprints: imported.importedVoiceprints,
       };
       return res;
     }
 
     case 'GET_SYNC_SNAPSHOT': {
-      const [vectors, rules, bgmFingerprints] = await Promise.all([
+      const [vectors, rules, bgmFingerprints, voiceprints] = await Promise.all([
         db.vectors.toArray(),
         db.rules.toArray(),
         db.bgmFingerprints.toArray(),
+        db.voiceprints.toArray(),
       ]);
       const snapshot: SyncSnapshot = {
         version: 1,
@@ -1605,6 +1583,22 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
               c: b.createdAt,
             };
           }),
+        voiceprints: voiceprints
+          .filter((vp) => Array.isArray(vp.embedding) && vp.embedding.length > 0)
+          .map((vp) => {
+            const { e, a } = encodeQuantizedEmbedding(vp.embedding);
+            return {
+              id: vp.id,
+              l: vp.label.slice(0, 40),
+              s: vp.severity === 'penalty' ? 'p' : 'b',
+              m: vp.embedder === 'neural' ? 'n' : 'd',
+              e,
+              a,
+              ...(vp.sampleCount > 1 ? { n: vp.sampleCount } : {}),
+              c: vp.createdAt,
+              u: vp.updatedAt || vp.createdAt,
+            };
+          }),
         tombstones: localSyncState.tombstones,
       };
       return { ok: true, snapshot };
@@ -1612,18 +1606,22 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
 
     case 'APPLY_SYNC_SNAPSHOT': {
       const snap = msg.snapshot;
-      if (!snap || snap.version !== 1) return { ok: false, pulledVectors: 0, pulledBgm: 0 };
+      if (!snap || snap.version !== 1) {
+        return { ok: false, pulledVectors: 0, pulledBgm: 0, pulledVoiceprints: 0 };
+      }
 
       mergeRemoteTombstones(snap.tombstones);
 
-      const [existingVectors, existingRules, existingBgm] = await Promise.all([
+      const [existingVectors, existingRules, existingBgm, existingVp] = await Promise.all([
         db.vectors.toArray(),
         db.rules.toArray(),
         db.bgmFingerprints.toArray(),
+        db.voiceprints.toArray(),
       ]);
       const existingVecMap = new Map(existingVectors.map((v) => [v.id, v]));
       const existingRuleMap = new Map(existingRules.map((r) => [`${r.kind}:${r.value}`, r]));
       const existingBgmMap = new Map(existingBgm.map((b) => [b.id, b]));
+      const existingVpMap = new Map(existingVp.map((vp) => [vp.id, vp]));
 
       // 1. Apply tombstone deletions locally (LWW: delete wins only if newer than local item).
       const vecsToDelete: string[] = [];
@@ -1663,6 +1661,18 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
         await db.bgmFingerprints.bulkDelete(bgmToDelete);
       }
 
+      const vpToDelete: string[] = [];
+      for (const vp of existingVp) {
+        const deletedAt = localSyncState.tombstones.vp[vp.id];
+        if (deletedAt && deletedAt > Math.max(vp.createdAt, vp.updatedAt || 0)) {
+          vpToDelete.push(vp.id);
+          existingVpMap.delete(vp.id);
+        }
+      }
+      if (vpToDelete.length > 0) {
+        await db.voiceprints.bulkDelete(vpToDelete);
+      }
+
       // 2. Merge remote rules (skip rules superseded by a newer tombstone).
       const now = Date.now();
       for (const r of snap.rules) {
@@ -1700,6 +1710,38 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
                   createdAt: b.c || now,
                 });
                 pulledBgm += 1;
+              }
+            } catch {
+              // Skip malformed quantized entry.
+            }
+          }
+        }
+      }
+
+      // 3b. Merge remote custom voiceprints with LWW conflict resolution.
+      let pulledVoiceprints = 0;
+      if (Array.isArray(snap.voiceprints)) {
+        for (const vp of snap.voiceprints) {
+          const remoteTs = Math.max(vp.c || 0, vp.u || 0);
+          const deletedAt = localSyncState.tombstones.vp[vp.id];
+          if (deletedAt && deletedAt > remoteTs) continue;
+          const localVp = existingVpMap.get(vp.id);
+          if (localVp && Math.max(localVp.createdAt, localVp.updatedAt || 0) >= remoteTs) continue;
+          if (typeof vp.e === 'string' && vp.e.length > 0) {
+            try {
+              const embedding = decodeQuantizedEmbedding(vp.e, vp.a);
+              if (embedding.length > 0) {
+                await db.voiceprints.put({
+                  id: vp.id,
+                  label: vp.l || 'AI 合成音色',
+                  severity: vp.s === 'p' ? 'penalty' : 'block',
+                  embedder: vp.m === 'n' ? 'neural' : 'dsp',
+                  embedding,
+                  sampleCount: typeof vp.n === 'number' && vp.n >= 1 ? Math.floor(vp.n) : 1,
+                  createdAt: vp.c || now,
+                  updatedAt: vp.u || vp.c || now,
+                });
+                pulledVoiceprints += 1;
               }
             } catch {
               // Skip malformed quantized entry.
@@ -1786,7 +1828,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       if (neuralProvider.isReady()) {
         void upgradeNgramVectorsToNeural().then(() => cleanupLegacyVectorSnippets());
       }
-      return { ok: true, pulledVectors, pulledBgm };
+      return { ok: true, pulledVectors, pulledBgm, pulledVoiceprints };
     }
   }
 }

@@ -1473,13 +1473,30 @@ const STYLES = `
     transition: transform 120ms ease;
   }
 
-  /* Anchor the torso, since the tail alternates sides in these PNGs.
-     Keep translate independent of the existing mood transforms. */
+  /* Anchor each torso independently of its tail. The close-up stays centered. */
   .pet-btn.skin-pikachu .pet-sprite[src$="/pikachu-listening.png"] {
     translate: -8% 0;
   }
 
-  .pet-btn.skin-pikachu .pet-sprite:is([src$="/pikachu-idle.png"], [src$="/pikachu-curious.png"], [src$="/pikachu-happy.png"]) {
+  /* Keep the button and spectrum still while the listening sprite sways. */
+  .pet-btn.skin-pikachu.listening {
+    animation: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .pet-btn.skin-pikachu.listening:not(.dragging) .pet-sprite {
+      transform-origin: 37% 93%;
+      animation: pikaListenSway 1.4s ease-in-out infinite;
+      transform: translateY(var(--pika-beat, 0%));
+    }
+  }
+
+  @keyframes pikaListenSway {
+    0%, 100% { rotate: -4deg; }
+    50% { rotate: 4deg; }
+  }
+
+  .pet-btn.skin-pikachu .pet-sprite:is([src$="/pikachu-idle.png"], [src$="/pikachu-curious.png"]) {
     translate: 8% 0;
   }
 
@@ -1637,6 +1654,8 @@ export class FloatingPetController {
   private petDockPenaltyBtn: HTMLButtonElement | null = null;
   private activeVideoTitle: string | null = null;
   private listeningTitle: string | null = null;
+  private pikaBassLevel = 0;
+  private pikaLastBeat = 0;
   private listeningWatchdog: number | null = null;
   private manualMorphContext: string[] = [];
   private ruleInputEl: HTMLInputElement | null = null;
@@ -2808,6 +2827,24 @@ export class FloatingPetController {
   }
 
   updateListeningSpectrum(bars: number[]): void {
+    if (this.currentMood === 'listening' && this.petBtnEl?.classList.contains('skin-pikachu')) {
+      // Follow changes in the lowest four EQ bands without a second audio stream.
+      const bass = ((bars[0] ?? 0) + (bars[1] ?? 0) + (bars[2] ?? 0) + (bars[3] ?? 0)) / 4;
+      const pulse = Math.min(1, Math.max(0, (bass - this.pikaBassLevel) * 4));
+      this.pikaBassLevel += (bass - this.pikaBassLevel) * 0.35;
+      this.petBtnEl.style.setProperty('--pika-beat', `${(pulse * 1.8).toFixed(2)}%`);
+      const now = performance.now();
+      const interval = now - this.pikaLastBeat;
+      if (pulse > 0.45 && (this.pikaLastBeat === 0 || interval >= 350)) {
+        if (this.pikaLastBeat && interval <= 1000) {
+          // One beat per half-swing. Change speed without restarting the animation.
+          const sway = this.petBtnEl.querySelector('.pet-sprite')?.getAnimations()
+            .find(a => a instanceof CSSAnimation && a.animationName === 'pikaListenSway');
+          sway?.updatePlaybackRate(700 / interval);
+        }
+        this.pikaLastBeat = now;
+      }
+    }
     if (this.petEqBarEls.length === 0) return;
     for (let i = 0; i < this.petEqBarEls.length; i++) {
       const v = bars[i] ?? 0.12;
@@ -3162,22 +3199,28 @@ export class FloatingPetController {
       }
       const pulledVecs = res.pulledVectors ?? 0;
       const pulledBgm = res.pulledBgm ?? 0;
+      const pulledVp = res.pulledVoiceprints ?? 0;
       const pulledBgmText = pulledBgm > 0 ? `、${pulledBgm} 条音轨` : '';
+      const pulledVpText = pulledVp > 0 ? `、${pulledVp} 条音色` : '';
       if (direction === 'pull') {
-        if ((res.remoteVectors ?? 0) === 0 && pulledBgm === 0) {
+        if ((res.remoteVectors ?? 0) === 0 && pulledBgm === 0 && pulledVp === 0) {
           this.setBackupMessage('云端暂无备份（请先在旧电脑点「双向同步」，并确认同一 Chrome 账号）', true);
-        } else if (pulledVecs > 0 || pulledBgm > 0) {
-          this.setBackupMessage(`✅ 已从云端拉取 ${pulledVecs} 条样本${pulledBgmText}并合并到本地`);
+        } else if (pulledVecs > 0 || pulledBgm > 0 || pulledVp > 0) {
+          this.setBackupMessage(`已从云端拉取 ${pulledVecs} 条样本${pulledBgmText}${pulledVpText}并合并到本地`);
         } else {
-          this.setBackupMessage(`✅ 本地已是最新（云端共 ${res.remoteVectors ?? 0} 条样本）`);
+          this.setBackupMessage(`本地已是最新（云端共 ${res.remoteVectors ?? 0} 条样本）`);
         }
       } else {
         const bgmText =
           typeof res.syncedBgm === 'number' && res.syncedBgm > 0
             ? ` · ${res.syncedBgm} 条音轨`
             : '';
+        const vpText =
+          typeof res.syncedVoiceprints === 'number' && res.syncedVoiceprints > 0
+            ? ` · ${res.syncedVoiceprints} 条音色`
+            : '';
         this.setBackupMessage(
-          `✅ 双向同步完成：拉取 ${pulledVecs} 条${pulledBgmText}，云端共 ${res.syncedVectors} 条样本${bgmText}`,
+          `双向同步完成：拉取 ${pulledVecs} 条${pulledBgmText}${pulledVpText}，云端共 ${res.syncedVectors} 条样本${bgmText}${vpText}`,
         );
       }
       this.options.onRequestRefreshStatus();
@@ -3206,8 +3249,10 @@ export class FloatingPetController {
       a.remove();
       URL.revokeObjectURL(url);
       const bgmCount = res.data.bgmFingerprints?.length ?? 0;
+      const vpCount = res.data.voiceprints?.length ?? 0;
       const bgmPart = bgmCount > 0 ? `、${bgmCount} 条音轨` : '';
-      this.setBackupMessage(`已导出 ${res.data.vectors.length} 条样本${bgmPart}`);
+      const vpPart = vpCount > 0 ? `、${vpCount} 条音色` : '';
+      this.setBackupMessage(`已导出 ${res.data.vectors.length} 条样本${bgmPart}${vpPart}`);
     } catch {
       this.setBackupMessage('导出失败，请检查权限', true);
     }
@@ -3233,8 +3278,12 @@ export class FloatingPetController {
         typeof res.importedBgm === 'number' && res.importedBgm > 0
           ? `、${res.importedBgm} 条音轨`
           : '';
+      const vpPart =
+        typeof res.importedVoiceprints === 'number' && res.importedVoiceprints > 0
+          ? `、${res.importedVoiceprints} 条音色`
+          : '';
       this.setBackupMessage(
-        `已导入 ${res.importedVectors} 条样本、${res.importedRules} 条规则${bgmPart}`,
+        `已导入 ${res.importedVectors} 条样本、${res.importedRules} 条规则${bgmPart}${vpPart}`,
       );
       this.options.onRequestRefreshStatus();
     } catch (err) {
@@ -4010,6 +4059,9 @@ export class FloatingPetController {
       const alreadyListening = this.currentMood === 'listening';
       this.listeningTitle = title?.trim() || null;
       if (!alreadyListening) {
+        this.pikaBassLevel = 0;
+        this.pikaLastBeat = 0;
+        this.petBtnEl.style.removeProperty('--pika-beat');
         this.currentMood = 'listening';
         this.petBtnEl.classList.remove('eating', 'spitting', 'disgusted', 'sleeping', 'curious', 'turn');
         this.petBtnEl.classList.add('listening');

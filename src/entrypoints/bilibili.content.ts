@@ -738,25 +738,29 @@ export default defineContentScript({
                   tone: 'neutral',
                   onClick: () => {
                     void (async () => {
-                      await sendMessage({ type: 'REMOVE_VOICEPRINT', id: addedVpId });
                       const switched = await sendMessage<{ ok?: boolean; id?: string }>({
-                        type: 'ADD_BGM_FINGERPRINT',
+                        type: 'CONVERT_AUDIO_SAMPLE',
+                        direction: 'voiceprint_to_bgm',
+                        sourceId: addedVpId,
                         label,
                         severity: 'block',
                         embedding: Array.from(sample.fingerprint),
                         pcmInt16: sample.pcmInt16,
                         sourceItemId: item.item_id,
                       });
+                      if (!switched?.ok || !switched.id) {
+                        pet.setAudioDiagnostic('改存失败，原 AI 音色记录已保留', true);
+                        refreshPetStatus();
+                        return;
+                      }
                       pet.setAudioDiagnostic(`已改存《${label}》到配乐集`, true);
                       refreshPetStatus();
-                      if (switched?.id) {
-                        const bgmId = switched.id;
-                        showUndoToast(`已改存至配乐集《${label}》`, () => {
-                          void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: bgmId }).then(
-                            () => refreshPetStatus(),
-                          );
-                        });
-                      }
+                      const bgmId = switched.id;
+                      showUndoToast(`已改存至配乐集《${label}》`, () => {
+                        void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: bgmId }).then(
+                          () => refreshPetStatus(),
+                        );
+                      });
                     })();
                   },
                 },
@@ -791,24 +795,28 @@ export default defineContentScript({
                     tone: 'neutral',
                     onClick: () => {
                       void (async () => {
-                        await sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: addedBgmId });
                         const switched = await sendMessage<{ ok?: boolean; id?: string }>({
-                          type: 'ADD_VOICEPRINT',
+                          type: 'CONVERT_AUDIO_SAMPLE',
+                          direction: 'bgm_to_voiceprint',
+                          sourceId: addedBgmId,
                           label: vpLabel,
                           severity: 'block',
                           embedding: Array.from(vpCentroid),
                           sourceItemId: item.item_id,
                         });
+                        if (!switched?.ok || !switched.id) {
+                          pet.setAudioDiagnostic('改存失败，原配乐记录已保留', true);
+                          refreshPetStatus();
+                          return;
+                        }
                         pet.setAudioDiagnostic(`已改存「${vpLabel}」到 AI 音色库`, true);
                         refreshPetStatus();
-                        if (switched?.id) {
-                          const vpId = switched.id;
-                          showUndoToast(`已改存至 AI 音色库「${vpLabel}」`, () => {
-                            void sendMessage({ type: 'REMOVE_VOICEPRINT', id: vpId }).then(() =>
-                              refreshPetStatus(),
-                            );
-                          });
-                        }
+                        const vpId = switched.id;
+                        showUndoToast(`已改存至 AI 音色库「${vpLabel}」`, () => {
+                          void sendMessage({ type: 'REMOVE_VOICEPRINT', id: vpId }).then(() =>
+                            refreshPetStatus(),
+                          );
+                        });
                       })();
                     },
                   }
@@ -1018,25 +1026,29 @@ export default defineContentScript({
                 tone: 'neutral',
                 onClick: () => {
                   void (async () => {
-                    await sendMessage({ type: 'REMOVE_VOICEPRINT', id: addedVpId });
                     const switched = await sendMessage<{ ok?: boolean; id?: string }>({
-                      type: 'ADD_BGM_FINGERPRINT',
+                      type: 'CONVERT_AUDIO_SAMPLE',
+                      direction: 'voiceprint_to_bgm',
+                      sourceId: addedVpId,
                       label,
                       severity: 'block',
                       embedding: Array.from(sample.fingerprint),
                       pcmInt16: sample.pcmInt16,
                       sourceItemId: item.item_id,
                     });
+                    if (!switched?.ok || !switched.id) {
+                      pet.setAudioDiagnostic('改存失败，原 AI 音色记录已保留', true);
+                      refreshPetStatus();
+                      return;
+                    }
                     pet.setAudioDiagnostic(`已改存《${label}》到配乐集`, true);
                     refreshPetStatus();
-                    if (switched?.id) {
-                      const bgmId = switched.id;
-                      showUndoToast(`已改存至配乐集《${label}》`, () => {
-                        void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: bgmId }).then(() =>
-                          refreshPetStatus(),
-                        );
-                      });
-                    }
+                    const bgmId = switched.id;
+                    showUndoToast(`已改存至配乐集《${label}》`, () => {
+                      void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: bgmId }).then(() =>
+                        refreshPetStatus(),
+                      );
+                    });
                   })();
                 },
               },
@@ -1071,24 +1083,28 @@ export default defineContentScript({
                   tone: 'neutral',
                   onClick: () => {
                     void (async () => {
-                      await sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: addedBgmId });
                       const switched = await sendMessage<{ ok?: boolean; id?: string }>({
-                        type: 'ADD_VOICEPRINT',
+                        type: 'CONVERT_AUDIO_SAMPLE',
+                        direction: 'bgm_to_voiceprint',
+                        sourceId: addedBgmId,
                         label: vpLabel,
                         severity: 'block',
                         embedding: Array.from(vpCentroid),
                         sourceItemId: item.item_id,
                       });
+                      if (!switched?.ok || !switched.id) {
+                        pet.setAudioDiagnostic('改存失败，原配乐记录已保留', true);
+                        refreshPetStatus();
+                        return;
+                      }
                       pet.setAudioDiagnostic(`已改存「${vpLabel}」到 AI 音色库`, true);
                       refreshPetStatus();
-                      if (switched?.id) {
-                        const vpId = switched.id;
-                        showUndoToast(`已改存至 AI 音色库「${vpLabel}」`, () => {
-                          void sendMessage({ type: 'REMOVE_VOICEPRINT', id: vpId }).then(() =>
-                            refreshPetStatus(),
-                          );
-                        });
-                      }
+                      const vpId = switched.id;
+                      showUndoToast(`已改存至 AI 音色库「${vpLabel}」`, () => {
+                        void sendMessage({ type: 'REMOVE_VOICEPRINT', id: vpId }).then(() =>
+                          refreshPetStatus(),
+                        );
+                      });
                     })();
                   },
                 }
