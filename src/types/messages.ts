@@ -7,6 +7,7 @@ import type {
 } from '@/storage/db';
 import type { SyncSnapshot } from '@/storage/sync-codec';
 import type { SponsorSegment } from '@/engine/sponsorblock';
+import type { ActiveUpdateBanner } from '@/engine/update-notice';
 import type { FilterConfig, FilterDecision, NormalizedItem } from './item';
 
 export interface PetDataBackup {
@@ -68,7 +69,16 @@ export type ExtensionMessage =
   | { type: 'SET_VOICEPRINT_SEVERITY'; id: string; severity: 'block' | 'penalty' | 'off' }
   | { type: 'MATCH_VOICEPRINT'; windows: number[][]; title?: string; author?: string }
   | { type: 'GET_SPONSOR_SEGMENTS'; bvid: string }
-  | { type: 'FETCH_MEDIA_RANGE'; url: string; maxBytes?: number };
+  | { type: 'FETCH_MEDIA_RANGE'; url: string; maxBytes?: number }
+  | { type: 'GET_UPDATE_NOTICE' }
+  | { type: 'DISMISS_UPDATE_NOTICE'; kind: 'just_updated' | 'update_available'; version: string };
+
+export interface UpdateNoticeResponse {
+  ok: boolean;
+  currentVersion: string;
+  isStoreInstall: boolean;
+  banner: ActiveUpdateBanner | null;
+}
 
 export interface BgmFingerprintSummary {
   id: string;

@@ -1,4 +1,8 @@
 import { DEFAULT_FILTER_CONFIG, type FilterConfig, type Platform } from '@/types/item';
+import {
+  GITHUB_RELEASES_URL,
+  type ActiveUpdateBanner,
+} from '@/engine/update-notice';
 import type {
   ExportDataResponse,
   ImportDataResponse,
@@ -8,6 +12,7 @@ import type {
   PetStatus,
   RecentEatenEntry,
   SyncNowResponse,
+  UpdateNoticeResponse,
 } from '@/types/messages';
 import {
   CUSTOM_PALETTE_PRESETS,
@@ -392,6 +397,95 @@ const STYLES = `
 
   .tab-pane.active {
     display: flex;
+  }
+
+  .update-banner {
+    display: none;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 11px;
+    background: var(--at-accent-soft, rgba(176, 114, 67, 0.12));
+    border: 1px solid var(--at-border, #E5D9C3);
+    color: var(--at-text, #3A2B20);
+    font-size: 11px;
+    line-height: 1.45;
+  }
+
+  .update-banner.visible {
+    display: flex;
+  }
+
+  .update-banner-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .update-banner-title {
+    font-weight: 700;
+    color: var(--at-text, #3A2B20);
+  }
+
+  .update-banner-sub {
+    font-size: 10px;
+    color: var(--at-muted, #8A7563);
+  }
+
+  .update-banner-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .update-banner-link {
+    color: var(--at-accent, #B07243);
+    font-weight: 700;
+    font-size: 11px;
+    text-decoration: none;
+    border-bottom: 1px dashed var(--at-accent, #B07243);
+    white-space: nowrap;
+  }
+
+  .update-banner-link:hover {
+    opacity: 0.85;
+  }
+
+  .update-banner-close {
+    border: none;
+    background: transparent;
+    color: var(--at-muted, #8A7563);
+    font-size: 14px;
+    line-height: 1;
+    padding: 0 2px;
+    cursor: pointer;
+  }
+
+  .update-banner-close:hover {
+    color: var(--at-text, #3A2B20);
+  }
+
+  .version-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 6px;
+    border-top: 1px dashed var(--at-border, #E5D9C3);
+    font-size: 10px;
+    color: var(--at-muted, #8A7563);
+  }
+
+  .version-footer a {
+    color: var(--at-accent, #B07243);
+    text-decoration: none;
+  }
+
+  .version-footer a:hover {
+    text-decoration: underline;
   }
 
   .stats-grid {
@@ -1560,6 +1654,9 @@ export class FloatingPetController {
   private isolatePlatformInput: HTMLInputElement | null = null;
   private backupMsgEl: HTMLDivElement | null = null;
   private importInputEl: HTMLInputElement | null = null;
+  private updateBannerEl: HTMLDivElement | null = null;
+  private versionFooterEl: HTMLDivElement | null = null;
+  private activeUpdateBanner: ActiveUpdateBanner | null = null;
   private negBankCountEl: HTMLSpanElement | null = null;
   private negBankToggleSubEl: HTMLSpanElement | null = null;
   private negBankBodyEl: HTMLDivElement | null = null;
@@ -1643,6 +1740,17 @@ export class FloatingPetController {
 
         <!-- Tab 1: 小窝（高频状态与守护） -->
         <div class="tab-pane active" data-pane="home">
+          <div class="update-banner" data-role="update-banner" role="status">
+            <div class="update-banner-body">
+              <span class="update-banner-title" data-role="update-banner-title"></span>
+              <span class="update-banner-sub" data-role="update-banner-sub"></span>
+            </div>
+            <div class="update-banner-actions">
+              <a class="update-banner-link" data-role="update-banner-link" href="${GITHUB_RELEASES_URL}" target="_blank" rel="noopener noreferrer">查看更新</a>
+              <button type="button" class="update-banner-close" data-role="update-banner-close" aria-label="关闭提示">×</button>
+            </div>
+          </div>
+
           <div class="stats-grid">
             <div class="stat-card">
               <div class="stat-num sky" data-role="eaten">0</div>
@@ -1925,6 +2033,11 @@ export class FloatingPetController {
             <input type="file" accept="application/json,.json" data-role="import-file" style="display:none" />
             <div class="backup-msg" data-role="backup-msg"></div>
           </div>
+
+          <div class="version-footer" data-role="version-footer">
+            <span data-role="version-label">AT Pet</span>
+            <a href="${GITHUB_RELEASES_URL}" target="_blank" rel="noopener noreferrer">更新日志</a>
+          </div>
         </div>
       </div>
 
@@ -2092,10 +2205,19 @@ export class FloatingPetController {
     this.isolatePlatformInput = shadow.querySelector('[data-role="isolate-platform"]');
     this.backupMsgEl = shadow.querySelector('[data-role="backup-msg"]');
     this.importInputEl = shadow.querySelector('[data-role="import-file"]');
+    this.updateBannerEl = shadow.querySelector('[data-role="update-banner"]');
+    this.versionFooterEl = shadow.querySelector('[data-role="version-footer"]');
+
+    shadow
+      .querySelector<HTMLButtonElement>('[data-role="update-banner-close"]')
+      ?.addEventListener('click', () => {
+        this.dismissUpdateBanner();
+      });
 
     this.applySkin(this.activeSkin.id);
     this.setupDrag();
     this.setupPetLife();
+    void this.refreshUpdateNotice();
 
     const ruleForm = shadow.querySelector<HTMLFormElement>('[data-role="rule-form"]');
     ruleForm?.addEventListener('submit', (e) => {
@@ -3982,6 +4104,77 @@ export class FloatingPetController {
           }
         : undefined;
       oldVisual.outerHTML = this.activeSkin.renderVisual(mood, undefined, dynamicCtx);
+    }
+  }
+
+  private async refreshUpdateNotice(): Promise<void> {
+    try {
+      const res = (await browser.runtime.sendMessage({
+        type: 'GET_UPDATE_NOTICE',
+      })) as UpdateNoticeResponse | undefined;
+      if (!res?.ok) return;
+
+      const labelEl = this.versionFooterEl?.querySelector<HTMLElement>('[data-role="version-label"]');
+      if (labelEl && res.currentVersion) {
+        labelEl.textContent = res.isStoreInstall
+          ? `AT Pet v${res.currentVersion} · 商店版`
+          : `AT Pet v${res.currentVersion}`;
+      }
+      this.activeUpdateBanner = res.banner ?? null;
+      this.renderUpdateBanner();
+    } catch {
+      // Ignore when extension context is unavailable or reloading.
+    }
+  }
+
+  private renderUpdateBanner(): void {
+    const el = this.updateBannerEl;
+    if (!el) return;
+    const banner = this.activeUpdateBanner;
+    if (!banner) {
+      el.classList.remove('visible');
+      return;
+    }
+
+    const titleEl = el.querySelector<HTMLElement>('[data-role="update-banner-title"]');
+    const subEl = el.querySelector<HTMLElement>('[data-role="update-banner-sub"]');
+    const linkEl = el.querySelector<HTMLAnchorElement>('[data-role="update-banner-link"]');
+
+    if (banner.kind === 'just_updated') {
+      if (titleEl) titleEl.textContent = `AT Pet 已更新至 v${banner.version}`;
+      if (subEl) {
+        subEl.textContent = banner.fromVersion
+          ? `已从 v${banner.fromVersion} 平滑升级，数据已保留`
+          : '已平滑升级，数据已保留';
+      }
+      if (linkEl) {
+        linkEl.textContent = '更新日志';
+        linkEl.href = banner.releaseUrl;
+      }
+    } else {
+      if (titleEl) titleEl.textContent = `发现新版本 v${banner.version}`;
+      if (subEl) subEl.textContent = '下载解压覆盖原目录，在扩展页点刷新即可更新';
+      if (linkEl) {
+        linkEl.textContent = '去下载';
+        linkEl.href = banner.releaseUrl;
+      }
+    }
+    el.classList.add('visible');
+  }
+
+  private dismissUpdateBanner(): void {
+    const banner = this.activeUpdateBanner;
+    this.activeUpdateBanner = null;
+    this.updateBannerEl?.classList.remove('visible');
+    if (!banner) return;
+    try {
+      void browser.runtime.sendMessage({
+        type: 'DISMISS_UPDATE_NOTICE',
+        kind: banner.kind,
+        version: banner.version,
+      });
+    } catch {
+      // Ignore dismissal messaging failures.
     }
   }
 
