@@ -1,5 +1,15 @@
 import { fetchSponsorSegments } from '@/engine/sponsorblock';
 import {
+  GITHUB_RELEASES_API,
+  MANUAL_CHECK_INTERVAL_MS,
+  UPDATE_NOTICE_STORAGE_KEY,
+  buildReleaseUrl,
+  compareSemver,
+  normalizeVersion,
+  selectActiveUpdateBanner,
+  type UpdateNoticeState,
+} from '@/engine/update-notice';
+import {
   MAX_BGM_CHUNKS,
   MAX_VECTOR_CHUNKS,
   SYNC_BGM_CHUNK_PREFIX,
@@ -15,6 +25,7 @@ import type {
   FetchMediaRangeResponse,
   SponsorSegmentsResponse,
   SyncNowResponse,
+  UpdateNoticeResponse,
 } from '@/types/messages';
 
 function uint8ToBase64(bytes: Uint8Array): string {
@@ -268,7 +279,120 @@ function schedulePushToSync(delayMs = 3000): void {
   }, delayMs);
 }
 
+function getExtensionManifestMeta(): { currentVersion: string; isStoreInstall: boolean } {
+  const manifest = browser.runtime.getManifest() as { version?: string; update_url?: string };
+  return {
+    currentVersion: normalizeVersion(manifest.version ?? '0.0.0') || '0.0.0',
+    isStoreInstall: Boolean(manifest.update_url),
+  };
+}
+
+async function readUpdateNoticeState(): Promise<UpdateNoticeState> {
+  if (!browser.storage?.local) return {};
+  try {
+    const raw = (await browser.storage.local.get(UPDATE_NOTICE_STORAGE_KEY)) as Record<
+      string,
+      unknown
+    >;
+    const val = raw[UPDATE_NOTICE_STORAGE_KEY];
+    return val && typeof val === 'object' ? (val as UpdateNoticeState) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function writeUpdateNoticeState(state: UpdateNoticeState): Promise<void> {
+  if (!browser.storage?.local) return;
+  try {
+    await browser.storage.local.set({ [UPDATE_NOTICE_STORAGE_KEY]: state });
+  } catch {
+    // Non-critical UI notice state; fail silently.
+  }
+}
+
+let checkingManualUpdate = false;
+
+async function checkManualUpdateIfNeeded(): Promise<void> {
+  const { currentVersion, isStoreInstall } = getExtensionManifestMeta();
+  // Store installs receive silent automatic updates from Chrome/Edge; no need to poll GitHub.
+  if (isStoreInstall || checkingManualUpdate) return;
+
+  const state = await readUpdateNoticeState();
+  const now = Date.now();
+  if (state.lastCheckAt && now - state.lastCheckAt < MANUAL_CHECK_INTERVAL_MS) {
+    return;
+  }
+
+  checkingManualUpdate = true;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(GITHUB_RELEASES_API, {
+      headers: { Accept: 'application/vnd.github+json' },
+      credentials: 'omit',
+      signal: controller.signal,
+    });
+    if (!res.ok) return;
+    const data = (await res.json()) as { tag_name?: string; html_url?: string };
+    const latestVersion = normalizeVersion(data.tag_name ?? '');
+    if (!latestVersion) return;
+
+    const nextState: UpdateNoticeState = {
+      ...state,
+      lastCheckAt: now,
+    };
+    if (compareSemver(latestVersion, currentVersion) > 0) {
+      nextState.availableUpdate = {
+        latestVersion,
+        releaseUrl:
+          typeof data.html_url === 'string' && data.html_url.startsWith('https://')
+            ? data.html_url
+            : buildReleaseUrl(latestVersion),
+        checkedAt: now,
+        dismissedVersion: state.availableUpdate?.dismissedVersion,
+      };
+    } else {
+      delete nextState.availableUpdate;
+    }
+    await writeUpdateNoticeState(nextState);
+  } catch {
+    // Offline or GitHub rate-limited — fail silently and try again later.
+  } finally {
+    clearTimeout(timer);
+    checkingManualUpdate = false;
+  }
+}
+
 export default defineBackground(() => {
+  browser.runtime.onInstalled?.addListener((details) => {
+    if (details.reason !== 'update') return;
+    const { currentVersion } = getExtensionManifestMeta();
+    const fromVersion = normalizeVersion(details.previousVersion ?? '');
+    if (!fromVersion || fromVersion === currentVersion) return;
+
+    void (async () => {
+      const state = await readUpdateNoticeState();
+      const nextState: UpdateNoticeState = {
+        ...state,
+        justUpdated: {
+          fromVersion,
+          toVersion: currentVersion,
+          updatedAt: Date.now(),
+          dismissed: false,
+        },
+      };
+      if (
+        nextState.availableUpdate &&
+        compareSemver(nextState.availableUpdate.latestVersion, currentVersion) <= 0
+      ) {
+        delete nextState.availableUpdate;
+      }
+      await writeUpdateNoticeState(nextState);
+    })();
+  });
+
+  void checkManualUpdateIfNeeded();
+
   void ensureOffscreenDocument()
     .then(() => pullFromChromeSync())
     .catch(() => {
@@ -303,6 +427,39 @@ export default defineBackground(() => {
       (async () => {
         const res = await fetchMediaRangeAsBase64(message.url, message.maxBytes);
         sendResponse(res);
+      })();
+      return true;
+    }
+
+    if (message?.type === 'GET_UPDATE_NOTICE') {
+      (async () => {
+        void checkManualUpdateIfNeeded();
+        const { currentVersion, isStoreInstall } = getExtensionManifestMeta();
+        const state = await readUpdateNoticeState();
+        const res: UpdateNoticeResponse = {
+          ok: true,
+          currentVersion,
+          isStoreInstall,
+          banner: selectActiveUpdateBanner(state, currentVersion),
+        };
+        sendResponse(res);
+      })();
+      return true;
+    }
+
+    if (message?.type === 'DISMISS_UPDATE_NOTICE') {
+      (async () => {
+        const state = await readUpdateNoticeState();
+        if (message.kind === 'just_updated' && state.justUpdated) {
+          state.justUpdated = { ...state.justUpdated, dismissed: true };
+        } else if (message.kind === 'update_available' && state.availableUpdate) {
+          state.availableUpdate = {
+            ...state.availableUpdate,
+            dismissedVersion: normalizeVersion(message.version),
+          };
+        }
+        await writeUpdateNoticeState(state);
+        sendResponse({ ok: true });
       })();
       return true;
     }
