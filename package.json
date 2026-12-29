@@ -1,6 +1,6 @@
 {
   "name": "ai-attention-filter-pet",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "private": true,
   "type": "module",
   "description": "Cross-platform local AI attention filter & companion pet browser extension",

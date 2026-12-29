@@ -2,6 +2,25 @@
 
 All notable changes to **AT Pet** will be documented in this file.
 
+## [v0.3.5] - 2026-12-29
+
+将 B 站 **智能识声与投喂卡片 UI** 完整统一至 **抖音与小红书**，三端全量接入 **AI 配音声纹守卫与 SMD 语音/音乐自动分流**，并升级 **Chrome Web Store API v2 自动提审流水线**。
+
+### Added
+- **三端统一卡片智能识声 UI & 语音/音乐自动分流**
+  - 抖音与小红书卡片操作按钮全面升级为与 B 站一致的 3 柱动态波形 SVG 按钮（`afp-wave-btn`）与爪印 `投喂` 胶囊，采集音频时同步展示随桌宠皮肤着色的呼吸听声光环。
+  - 抖音与小红书全面接入 AI 配音声纹采集与实时拦截（`MATCH_VOICEPRINT`），点击卡片识声按钮自动依据 4Hz 音节调制判别器（SMD）分流纯人声至 AI 音色库、配乐至 BGM 库，并在 5 秒撤销条中支持一键原子改存另一库（`CONVERT_AUDIO_SAMPLE`）。
+  - 抖音与小红书 BGM 指纹匹配统一补齐 `!isLikelySpeechOnly` 门控，避免纯口播视频误触发配乐拦截。
+- **Chrome Web Store API v2 自动提审脚本**
+  - 新增 `scripts/submit-cws.mjs`，并将 `.github/workflows/build.yml` 迁移至 Chrome Web Store API v2（为全部上传/查询请求加上 30s/90s `AbortSignal.timeout` 超时保护）。
+
+### Changed
+- **Popup 设置页一致性打磨**：清理 `src/entrypoints/popup/App.tsx` 中的系统 Emoji 杂讯，将 AI 音色策略按钮与悬浮抽屉统一为 `联合 | 强拦 | 关` 三态控件。
+- **文档同步**：更新 `README.md` Roadmap 至 `v0.3.0 – v0.3.4` 实际完成状态。
+
+### Fixed
+- **抖音日期文本误识别为视频标题**：`src/adapters/douyin.ts` 的 `isJunkTitle()` 过滤 `11月11日`、`2025年12月13日`、`3天前`、`昨天` 等日期/相对时间文本，避免污染语义记忆样本。
+
 ## [v0.3.4] - 2026-12-27
 
 修复 **B 站音色/配乐改存原子性** 与 **手动采集音色的 JSON 备份 / Chrome 云同步**，新增 **克制版更新提醒**、**GitHub Actions 自动提交 Chrome 商店流水线**，并重绘优化 **大肥鱼** 与 **皮卡丘** 六姿态精灵。
