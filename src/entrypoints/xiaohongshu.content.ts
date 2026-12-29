@@ -1,10 +1,11 @@
 import { XiaohongshuAdapter } from '@/adapters/xiaohongshu';
 import type { AdapterCallbacks, CardBinding } from '@/adapters/base';
 import {
-  formatAudioSaveFailureMessage,
-  saveAudioCaptureSafely,
-  type AudioSaveResponse,
-} from '@/engine/audio-capture-save';
+  commitDirectBgmCapture,
+  commitDirectVoiceprintCapture,
+  commitSmartAudioCapture,
+  type AudioFlowHost,
+} from '@/engine/audio-capture-flow';
 import {
   captureVideoAudioSample,
   decodeAndAnalyzeAudioBuffer,
@@ -411,29 +412,12 @@ export default defineContentScript({
         const label =
           document.querySelector<HTMLElement>('.title, #detail-title')?.textContent?.trim().slice(0, 14) ||
           '小红书BGM';
-        const saved = await saveAudioCaptureSafely(() =>
-          sendMessage<AudioSaveResponse>({
-            type: 'ADD_BGM_FINGERPRINT',
-            label,
-            severity,
-            embedding: Array.from(sample.fingerprint),
-            pcmInt16: sample.pcmInt16,
-          }),
-        );
-        if (!saved.ok) {
-          refreshPetStatus();
-          return { ok: false, message: formatAudioSaveFailureMessage('bgm', label) };
-        }
-        pet.triggerBgmDisgust();
-        refreshPetStatus();
-        const tag = severity === 'penalty' ? '记一笔' : '收进小窝';
-        const addedId = saved.id;
-        showUndoToast(`已收录配乐「${label}」(${tag})`, () => {
-          void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: addedId }).then(() =>
-            refreshPetStatus(),
-          );
+        return commitDirectBgmCapture(audioFlowHost, {
+          label,
+          severity,
+          fingerprint: sample.fingerprint,
+          pcmInt16: sample.pcmInt16,
         });
-        return { ok: true, message: `已收录「${label}」(${tag})` };
       },
       onRemoveBgm: async (id) => {
         await sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id });
@@ -467,28 +451,11 @@ export default defineContentScript({
           document.querySelector<HTMLElement>('.title, #detail-title')?.textContent?.trim().slice(0, 10) ||
           '小红书AI音色';
         const vpLabel = `AI音色·${label}`;
-        const saved = await saveAudioCaptureSafely(() =>
-          sendMessage<AudioSaveResponse>({
-            type: 'ADD_VOICEPRINT',
-            label: vpLabel,
-            severity,
-            embedding: Array.from(centroid),
-          }),
-        );
-        if (!saved.ok) {
-          refreshPetStatus();
-          return { ok: false, message: formatAudioSaveFailureMessage('voiceprint', vpLabel) };
-        }
-        pet.triggerBgmDisgust();
-        refreshPetStatus();
-        const tag = severity === 'penalty' ? '联合屏蔽' : '见声就杀';
-        const addedId = saved.id;
-        showUndoToast(`已记住「${vpLabel}」(${tag})`, () => {
-          void sendMessage({ type: 'REMOVE_VOICEPRINT', id: addedId }).then(() =>
-            refreshPetStatus(),
-          );
+        return commitDirectVoiceprintCapture(audioFlowHost, {
+          label: vpLabel,
+          severity,
+          centroid,
         });
-        return { ok: true, message: `已记住「${vpLabel}」(${tag})` };
       },
       onSetVoiceprintSeverity: async (id, severity) => {
         await sendMessage({ type: 'SET_VOICEPRINT_SEVERITY', id, severity });
@@ -520,6 +487,14 @@ export default defineContentScript({
       },
     });
 
+    const audioFlowHost: AudioFlowHost = {
+      sendMessage,
+      triggerDisgust: () => pet.triggerBgmDisgust(),
+      setDiagnostic: (msg, isAlert) => pet.setAudioDiagnostic(msg, isAlert),
+      refreshStatus: refreshPetStatus,
+      showUndoToast,
+    };
+
     pet.mount();
     void browser.storage.local
       .get(CUSTOM_SKINS_STORAGE_KEY)
@@ -549,31 +524,43 @@ export default defineContentScript({
           `${item.title} ${item.zone ?? ''} ${(item.tags ?? []).join(' ')}`,
         );
 
-        void sendMessage<FeedItemResponse>({ type: 'FEED_ITEM', item }).then((res) => {
-          refreshPetStatus();
-          scheduleRescanVisible(160);
-          showUndoToast(
-            `已帮你把《${item.title.slice(0, 16)}…》藏进小窝`,
-            () => {
+        void sendMessage<FeedItemResponse>({ type: 'FEED_ITEM', item })
+          .then((res) => {
+            if (!res?.ok) {
               adapter.restoreCard(element);
-              void sendMessage({ type: 'UNDO_FEED', itemId: item.item_id }).then(() => {
-                refreshPetStatus();
-                scheduleRescanVisible(120);
-              });
-            },
-            res?.suggestBlockAuthor && item.author_name
-              ? {
-                  label: `拉黑博主「${item.author_name.slice(0, 10)}」`,
-                  onClick: () => {
-                    void sendMessage({ type: 'FEED_ITEM', item, blockAuthor: true }).then(() => {
-                      refreshPetStatus();
-                      scheduleRescanVisible(120);
-                    });
-                  },
-                }
-              : undefined,
-          );
-        });
+              pet.setAudioDiagnostic(`保存失败：《${item.title.slice(0, 12)}》未能写入本地小窝`, false);
+              refreshPetStatus();
+              return;
+            }
+            refreshPetStatus();
+            scheduleRescanVisible(160);
+            showUndoToast(
+              `已帮你把《${item.title.slice(0, 16)}…》藏进小窝`,
+              () => {
+                adapter.restoreCard(element);
+                void sendMessage({ type: 'UNDO_FEED', itemId: item.item_id }).then(() => {
+                  refreshPetStatus();
+                  scheduleRescanVisible(120);
+                });
+              },
+              res.suggestBlockAuthor && item.author_name
+                ? {
+                    label: `拉黑博主「${item.author_name.slice(0, 10)}」`,
+                    onClick: () => {
+                      void sendMessage({ type: 'FEED_ITEM', item, blockAuthor: true }).then(() => {
+                        refreshPetStatus();
+                        scheduleRescanVisible(120);
+                      });
+                    },
+                  }
+                : undefined,
+            );
+          })
+          .catch(() => {
+            adapter.restoreCard(element);
+            pet.setAudioDiagnostic(`保存失败：《${item.title.slice(0, 12)}》未能写入本地小窝`, false);
+            refreshPetStatus();
+          });
       },
       onSpit: (item, element, matchedAnchorId, matchedAnchorIds) => {
         adapter.restoreCard(element);
@@ -620,123 +607,17 @@ export default defineContentScript({
             ? computeVoiceprintCentroid(sample.voiceWindows.map((w) => new Float32Array(w)))
             : null;
 
-        if (sample.style.isLikelySpeechOnly && vpCentroid) {
-          const savedVp = await saveAudioCaptureSafely(() =>
-            sendMessage<AudioSaveResponse>({
-              type: 'ADD_VOICEPRINT',
-              label: vpLabel,
-              severity: 'block',
-              embedding: Array.from(vpCentroid),
-              sourceItemId: item.item_id,
-            }),
-          );
-          if (!savedVp.ok) {
-            const failMsg = formatAudioSaveFailureMessage('voiceprint', vpLabel);
-            pet.setAudioDiagnostic(failMsg, false);
-            refreshPetStatus();
-            return { ok: false, message: failMsg };
-          }
-          const addedVpId = savedVp.id;
-          pet.triggerBgmDisgust();
-          pet.setAudioDiagnostic(`识别为人声口播，已收录「${vpLabel}」到 AI 音色库`, true);
-          showUndoToast(
-            `识别为人声，已收入 AI 音色库「${vpLabel}」`,
-            () => {
-              void sendMessage({ type: 'REMOVE_VOICEPRINT', id: addedVpId }).then(() =>
-                refreshPetStatus(),
-              );
-            },
-            {
-              label: '改存为配乐',
-              onClick: () => {
-                void sendMessage<{ ok?: boolean; id?: string }>({
-                  type: 'CONVERT_AUDIO_SAMPLE',
-                  direction: 'voiceprint_to_bgm',
-                  sourceId: addedVpId,
-                  label,
-                  severity: 'block',
-                  embedding: Array.from(sample.fingerprint),
-                  pcmInt16: sample.pcmInt16,
-                  sourceItemId: item.item_id,
-                }).then((switched) => {
-                  refreshPetStatus();
-                  if (!switched?.ok || !switched.id) {
-                    pet.setAudioDiagnostic('改存失败，原 AI 音色记录已保留', true);
-                    return;
-                  }
-                  const bgmId = switched.id;
-                  pet.setAudioDiagnostic(`已改存《${label}》到配乐集`, true);
-                  showUndoToast(`已改存至配乐集《${label}》`, () => {
-                    void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: bgmId }).then(() =>
-                      refreshPetStatus(),
-                    );
-                  });
-                });
-              },
-            },
-          );
-          refreshPetStatus();
-          return { ok: true, message: `已识别为人声，收入 AI 音色库「${vpLabel}」` };
-        }
-
-        const savedBgm = await saveAudioCaptureSafely(() =>
-          sendMessage<AudioSaveResponse>({
-            type: 'ADD_BGM_FINGERPRINT',
-            label,
-            severity: 'block',
-            embedding: Array.from(sample.fingerprint),
-            pcmInt16: sample.pcmInt16,
-            sourceItemId: item.item_id,
-          }),
-        );
-        if (!savedBgm.ok) {
-          const failMsg = formatAudioSaveFailureMessage('bgm', label);
-          pet.setAudioDiagnostic(failMsg, false);
-          refreshPetStatus();
-          return { ok: false, message: failMsg };
-        }
-        const addedBgmId = savedBgm.id;
-        pet.triggerBgmDisgust();
-        pet.setAudioDiagnostic(`识别为背景配乐，已把《${label}》收进配乐集`, true);
-        showUndoToast(
-          `识别为配乐，已收入配乐集《${label}》`,
-          () => {
-            void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: addedBgmId }).then(() =>
-              refreshPetStatus(),
-            );
-          },
-          vpCentroid
-            ? {
-                label: '改存为音色',
-                onClick: () => {
-                  void sendMessage<{ ok?: boolean; id?: string }>({
-                    type: 'CONVERT_AUDIO_SAMPLE',
-                    direction: 'bgm_to_voiceprint',
-                    sourceId: addedBgmId,
-                    label: vpLabel,
-                    severity: 'block',
-                    embedding: Array.from(vpCentroid),
-                    sourceItemId: item.item_id,
-                  }).then((switched) => {
-                    refreshPetStatus();
-                    if (!switched?.ok || !switched.id) {
-                      pet.setAudioDiagnostic('改存失败，原配乐记录已保留', true);
-                      return;
-                    }
-                    const vpId = switched.id;
-                    pet.setAudioDiagnostic(`已改存「${vpLabel}」到 AI 音色库`, true);
-                    showUndoToast(`已改存至 AI 音色库「${vpLabel}」`, () => {
-                      void sendMessage({ type: 'REMOVE_VOICEPRINT', id: vpId }).then(() =>
-                        refreshPetStatus(),
-                      );
-                    });
-                  });
-                },
-              }
-            : undefined,
-        );
-        refreshPetStatus();
-        return { ok: true, message: `已把《${label}》的配乐收进小窝` };
+        return commitSmartAudioCapture(audioFlowHost, {
+          label,
+          vpLabel,
+          sourceItemId: item.item_id,
+          isLikelySpeechOnly: sample.style.isLikelySpeechOnly,
+          fingerprint: sample.fingerprint,
+          pcmInt16: sample.pcmInt16,
+          vpCentroid,
+          bgmDiagnosticMessage: `识别为背景配乐，已把《${label}》收进配乐集`,
+          bgmSuccessMessage: `已把《${label}》的配乐收进小窝`,
+        });
       },
     };
 

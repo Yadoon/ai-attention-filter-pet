@@ -3822,9 +3822,20 @@ export class FloatingPetController {
     if (this.recentEl) {
       this.recentEl.replaceChildren();
       if (status.recentEaten.length === 0) {
-        const empty = document.createElement('span');
+        const empty = document.createElement('div');
         empty.className = 'empty-hint';
-        empty.textContent = '小窝里还没藏东西';
+        if (status.negativeCount === 0) {
+          empty.style.lineHeight = '1.55';
+          const line1 = document.createElement('div');
+          line1.textContent = '开箱守护已就绪：推广卡片清理、营销话术与内置 AI 音色守卫已默认开启';
+          const line2 = document.createElement('div');
+          line2.style.marginTop = '4px';
+          line2.style.opacity = '0.85';
+          line2.textContent = '悬停任意卡片点「投喂」或波形识声键，宠物会越用越懂你的口味';
+          empty.append(line1, line2);
+        } else {
+          empty.textContent = '小窝里还没藏东西';
+        }
         this.recentEl.appendChild(empty);
       } else {
         for (const entry of status.recentEaten) {

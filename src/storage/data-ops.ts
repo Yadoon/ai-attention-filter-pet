@@ -35,6 +35,65 @@ export interface PetDatabaseLike {
   transaction<T>(mode: 'r' | 'rw', ...args: unknown[]): Promise<T>;
 }
 
+export interface SaveVectorRecordParams {
+  id: string;
+  polarity: 'negative' | 'positive';
+  platform: VectorRecord['platform'];
+  itemId: string;
+  text: string;
+  zone?: string;
+  embedding: number[];
+  embedder?: 'neural' | 'ngram';
+  weight?: number;
+  now?: number;
+}
+
+export interface SaveVectorRecordResult {
+  ok: boolean;
+  id?: string;
+  error?: string;
+}
+
+/**
+ * Persist a semantic negative/positive anchor vector to IndexedDB/Dexie.
+ * Never returns `{ ok: true, id }` unless `put()` actually succeeded.
+ */
+export async function saveVectorRecordToDb(
+  database: Pick<PetDatabaseLike, 'vectors'>,
+  params: SaveVectorRecordParams,
+): Promise<SaveVectorRecordResult> {
+  if (
+    !params.id ||
+    !Array.isArray(params.embedding) ||
+    params.embedding.length === 0 ||
+    params.embedding.some((v) => typeof v !== 'number' || !Number.isFinite(v))
+  ) {
+    return { ok: false, error: 'invalid-vector-record' };
+  }
+  const now = params.now ?? Date.now();
+  try {
+    await database.vectors.put({
+      id: params.id,
+      polarity: params.polarity,
+      platform: params.platform,
+      itemId: params.itemId,
+      text: params.text,
+      zone: params.zone,
+      embedding: params.embedding,
+      embedder: params.embedder ?? 'neural',
+      weight: params.weight ?? 1.0,
+      createdAt: now,
+      lastHitAt: now,
+    });
+    return { ok: true, id: params.id };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'vector-put-failed',
+    };
+  }
+}
+
 export interface SaveBgmFingerprintParams {
   label: string;
   severity?: 'block' | 'penalty';

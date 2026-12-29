@@ -39,6 +39,7 @@ import {
   exportPetDataFromDb,
   importPetDataIntoDb,
   saveBgmFingerprintToDb,
+  saveVectorRecordToDb,
   saveVoiceprintToDb,
 } from '@/storage/data-ops';
 import {
@@ -861,11 +862,22 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
 
       // Always embed using active provider (neural when ready, offline ngram otherwise).
       const activeProvider = getActiveProvider();
+      const text = buildEmbeddingText(item);
+      let embedding: Float32Array | null = null;
       try {
-        const text = buildEmbeddingText(item);
-        const [embedding] = await activeProvider.embedTexts([text]);
+        [embedding] = await activeProvider.embedTexts([text]);
+      } catch {
+        // Fallback to offline N-gram embedder if neural inference fails.
+        try {
+          [embedding] = await ngramProvider.embedTexts([text]);
+        } catch {
+          embedding = null;
+        }
+      }
+
+      if (embedding) {
         const vecId = `neg:${item.platform}:${item.item_id}`;
-        await db.vectors.put({
+        const savedVec = await saveVectorRecordToDb(db, {
           id: vecId,
           polarity: 'negative',
           platform: item.platform,
@@ -875,13 +887,23 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
           embedding: Array.from(embedding),
           embedder: activeProvider.mode ?? 'neural',
           weight: 1.0,
-          createdAt: now,
-          lastHitAt: now,
+          now,
         });
+        if (!savedVec.ok) {
+          return {
+            ok: false,
+            authorFeedCount: item.author_id ? authorFeedCounts[item.author_id] ?? 1 : 0,
+            suggestBlockAuthor: false,
+          };
+        }
         clearTombstone('v', vecId);
         await pruneNegativeBankIfNeeded();
-      } catch {
-        // Keep rule updates even if embedding fails.
+      } else if (!blockAuthor) {
+        return {
+          ok: false,
+          authorFeedCount: item.author_id ? authorFeedCounts[item.author_id] ?? 1 : 0,
+          suggestBlockAuthor: false,
+        };
       }
 
       recordRecentEaten(item, '手动藏进小窝');
@@ -936,11 +958,20 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       }
 
       const activeProvider = getActiveProvider();
+      const text = buildEmbeddingText(item);
+      let embedding: Float32Array | null = null;
       try {
-        const text = buildEmbeddingText(item);
-        const [embedding] = await activeProvider.embedTexts([text]);
+        [embedding] = await activeProvider.embedTexts([text]);
+      } catch {
+        try {
+          [embedding] = await ngramProvider.embedTexts([text]);
+        } catch {
+          embedding = null;
+        }
+      }
+      if (embedding) {
         const posId = `pos:${item.platform}:${item.item_id}`;
-        await db.vectors.put({
+        const savedPos = await saveVectorRecordToDb(db, {
           id: posId,
           polarity: 'positive',
           platform: item.platform,
@@ -950,12 +981,12 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
           embedding: Array.from(embedding),
           embedder: activeProvider.mode ?? 'neural',
           weight: 1.0,
-          createdAt: now,
-          lastHitAt: now,
+          now,
         });
+        if (!savedPos.ok) {
+          return { ok: false };
+        }
         clearTombstone('v', posId);
-      } catch {
-        // Non-fatal.
       }
 
       const stashedIdx = recentEaten.findIndex((e) => e.itemId === item.item_id);

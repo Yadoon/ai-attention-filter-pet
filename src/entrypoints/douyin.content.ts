@@ -1,10 +1,16 @@
 import { DouyinAdapter } from '@/adapters/douyin';
 import type { AdapterCallbacks, CardBinding } from '@/adapters/base';
 import {
-  formatAudioSaveFailureMessage,
-  saveAudioCaptureSafely,
-  type AudioSaveResponse,
-} from '@/engine/audio-capture-save';
+  commitDirectBgmCapture,
+  commitDirectVoiceprintCapture,
+  commitSmartAudioCapture,
+  type AudioFlowHost,
+} from '@/engine/audio-capture-flow';
+import {
+  extractActiveDouyinSlideMeta,
+  selectActiveFullscreenVideo,
+  triggerDouyinNextSlide,
+} from '@/engine/douyin-fullscreen';
 import {
   captureVideoAudioSample,
   decodeAndAnalyzeAudioBuffer,
@@ -407,34 +413,14 @@ export default defineContentScript({
             message: '采集失败：请取消静音并确保视频正在播放（若刚更新插件请先刷新页面）',
           };
         }
-        const label =
-          document
-            .querySelector<HTMLElement>('[data-e2e="video-desc"], [data-e2e="video-title"]')
-            ?.textContent?.trim()
-            .slice(0, 14) || '抖音BGM';
-        const saved = await saveAudioCaptureSafely(() =>
-          sendMessage<AudioSaveResponse>({
-            type: 'ADD_BGM_FINGERPRINT',
-            label,
-            severity,
-            embedding: Array.from(sample.fingerprint),
-            pcmInt16: sample.pcmInt16,
-          }),
-        );
-        if (!saved.ok) {
-          refreshPetStatus();
-          return { ok: false, message: formatAudioSaveFailureMessage('bgm', label) };
-        }
-        pet.triggerBgmDisgust();
-        refreshPetStatus();
-        const tag = severity === 'penalty' ? '记一笔' : '收进小窝';
-        const addedId = saved.id;
-        showUndoToast(`已收录配乐「${label}」(${tag})`, () => {
-          void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: addedId }).then(() =>
-            refreshPetStatus(),
-          );
+        const slideMeta = extractActiveDouyinSlideMeta(activeVideo);
+        const label = slideMeta.title.slice(0, 14) || '抖音BGM';
+        return commitDirectBgmCapture(audioFlowHost, {
+          label,
+          severity,
+          fingerprint: sample.fingerprint,
+          pcmInt16: sample.pcmInt16,
         });
-        return { ok: true, message: `已收录「${label}」(${tag})` };
       },
       onRemoveBgm: async (id) => {
         await sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id });
@@ -464,34 +450,14 @@ export default defineContentScript({
         if (!centroid) {
           return { ok: false, message: '人声声纹提取失败，请换一段口播重试' };
         }
-        const label =
-          document
-            .querySelector<HTMLElement>('[data-e2e="video-desc"], [data-e2e="video-title"]')
-            ?.textContent?.trim()
-            .slice(0, 10) || '抖音AI音色';
+        const slideMeta = extractActiveDouyinSlideMeta(activeVideo);
+        const label = (slideMeta.author || slideMeta.title).slice(0, 10) || '抖音AI音色';
         const vpLabel = `AI音色·${label}`;
-        const saved = await saveAudioCaptureSafely(() =>
-          sendMessage<AudioSaveResponse>({
-            type: 'ADD_VOICEPRINT',
-            label: vpLabel,
-            severity,
-            embedding: Array.from(centroid),
-          }),
-        );
-        if (!saved.ok) {
-          refreshPetStatus();
-          return { ok: false, message: formatAudioSaveFailureMessage('voiceprint', vpLabel) };
-        }
-        pet.triggerBgmDisgust();
-        refreshPetStatus();
-        const tag = severity === 'penalty' ? '联合屏蔽' : '见声就杀';
-        const addedId = saved.id;
-        showUndoToast(`已记住「${vpLabel}」(${tag})`, () => {
-          void sendMessage({ type: 'REMOVE_VOICEPRINT', id: addedId }).then(() =>
-            refreshPetStatus(),
-          );
+        return commitDirectVoiceprintCapture(audioFlowHost, {
+          label: vpLabel,
+          severity,
+          centroid,
         });
-        return { ok: true, message: `已记住「${vpLabel}」(${tag})` };
       },
       onSetVoiceprintSeverity: async (id, severity) => {
         await sendMessage({ type: 'SET_VOICEPRINT_SEVERITY', id, severity });
@@ -523,6 +489,14 @@ export default defineContentScript({
       },
     });
 
+    const audioFlowHost: AudioFlowHost = {
+      sendMessage,
+      triggerDisgust: () => pet.triggerBgmDisgust(),
+      setDiagnostic: (msg, isAlert) => pet.setAudioDiagnostic(msg, isAlert),
+      refreshStatus: refreshPetStatus,
+      showUndoToast,
+    };
+
     pet.mount();
     void browser.storage.local
       .get(CUSTOM_SKINS_STORAGE_KEY)
@@ -552,31 +526,43 @@ export default defineContentScript({
           `${item.title} ${item.zone ?? ''} ${(item.tags ?? []).join(' ')}`,
         );
 
-        void sendMessage<FeedItemResponse>({ type: 'FEED_ITEM', item }).then((res) => {
-          refreshPetStatus();
-          scheduleRescanVisible(160);
-          showUndoToast(
-            `已帮你把《${item.title.slice(0, 16)}…》藏进小窝`,
-            () => {
+        void sendMessage<FeedItemResponse>({ type: 'FEED_ITEM', item })
+          .then((res) => {
+            if (!res?.ok) {
               adapter.restoreCard(element);
-              void sendMessage({ type: 'UNDO_FEED', itemId: item.item_id }).then(() => {
-                refreshPetStatus();
-                scheduleRescanVisible(120);
-              });
-            },
-            res?.suggestBlockAuthor && item.author_name
-              ? {
-                  label: `拉黑作者「${item.author_name.slice(0, 10)}」`,
-                  onClick: () => {
-                    void sendMessage({ type: 'FEED_ITEM', item, blockAuthor: true }).then(() => {
-                      refreshPetStatus();
-                      scheduleRescanVisible(120);
-                    });
-                  },
-                }
-              : undefined,
-          );
-        });
+              pet.setAudioDiagnostic(`保存失败：《${item.title.slice(0, 12)}》未能写入本地小窝`, false);
+              refreshPetStatus();
+              return;
+            }
+            refreshPetStatus();
+            scheduleRescanVisible(160);
+            showUndoToast(
+              `已帮你把《${item.title.slice(0, 16)}…》藏进小窝`,
+              () => {
+                adapter.restoreCard(element);
+                void sendMessage({ type: 'UNDO_FEED', itemId: item.item_id }).then(() => {
+                  refreshPetStatus();
+                  scheduleRescanVisible(120);
+                });
+              },
+              res.suggestBlockAuthor && item.author_name
+                ? {
+                    label: `拉黑作者「${item.author_name.slice(0, 10)}」`,
+                    onClick: () => {
+                      void sendMessage({ type: 'FEED_ITEM', item, blockAuthor: true }).then(() => {
+                        refreshPetStatus();
+                        scheduleRescanVisible(120);
+                      });
+                    },
+                  }
+                : undefined,
+            );
+          })
+          .catch(() => {
+            adapter.restoreCard(element);
+            pet.setAudioDiagnostic(`保存失败：《${item.title.slice(0, 12)}》未能写入本地小窝`, false);
+            refreshPetStatus();
+          });
       },
       onSpit: (item, element, matchedAnchorId, matchedAnchorIds) => {
         adapter.restoreCard(element);
@@ -628,123 +614,17 @@ export default defineContentScript({
             ? computeVoiceprintCentroid(sample.voiceWindows.map((w) => new Float32Array(w)))
             : null;
 
-        if (sample.style.isLikelySpeechOnly && vpCentroid) {
-          const savedVp = await saveAudioCaptureSafely(() =>
-            sendMessage<AudioSaveResponse>({
-              type: 'ADD_VOICEPRINT',
-              label: vpLabel,
-              severity: 'block',
-              embedding: Array.from(vpCentroid),
-              sourceItemId: item.item_id,
-            }),
-          );
-          if (!savedVp.ok) {
-            const failMsg = formatAudioSaveFailureMessage('voiceprint', vpLabel);
-            pet.setAudioDiagnostic(failMsg, false);
-            refreshPetStatus();
-            return { ok: false, message: failMsg };
-          }
-          const addedVpId = savedVp.id;
-          pet.triggerBgmDisgust();
-          pet.setAudioDiagnostic(`识别为人声口播，已收录「${vpLabel}」到 AI 音色库`, true);
-          showUndoToast(
-            `识别为人声，已收入 AI 音色库「${vpLabel}」`,
-            () => {
-              void sendMessage({ type: 'REMOVE_VOICEPRINT', id: addedVpId }).then(() =>
-                refreshPetStatus(),
-              );
-            },
-            {
-              label: '改存为配乐',
-              onClick: () => {
-                void sendMessage<{ ok?: boolean; id?: string }>({
-                  type: 'CONVERT_AUDIO_SAMPLE',
-                  direction: 'voiceprint_to_bgm',
-                  sourceId: addedVpId,
-                  label,
-                  severity: 'block',
-                  embedding: Array.from(sample.fingerprint),
-                  pcmInt16: sample.pcmInt16,
-                  sourceItemId: item.item_id,
-                }).then((switched) => {
-                  refreshPetStatus();
-                  if (!switched?.ok || !switched.id) {
-                    pet.setAudioDiagnostic('改存失败，原 AI 音色记录已保留', true);
-                    return;
-                  }
-                  const bgmId = switched.id;
-                  pet.setAudioDiagnostic(`已改存《${label}》到配乐集`, true);
-                  showUndoToast(`已改存至配乐集《${label}》`, () => {
-                    void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: bgmId }).then(() =>
-                      refreshPetStatus(),
-                    );
-                  });
-                });
-              },
-            },
-          );
-          refreshPetStatus();
-          return { ok: true, message: `已识别为人声，收入 AI 音色库「${vpLabel}」` };
-        }
-
-        const savedBgm = await saveAudioCaptureSafely(() =>
-          sendMessage<AudioSaveResponse>({
-            type: 'ADD_BGM_FINGERPRINT',
-            label,
-            severity: 'block',
-            embedding: Array.from(sample.fingerprint),
-            pcmInt16: sample.pcmInt16,
-            sourceItemId: item.item_id,
-          }),
-        );
-        if (!savedBgm.ok) {
-          const failMsg = formatAudioSaveFailureMessage('bgm', label);
-          pet.setAudioDiagnostic(failMsg, false);
-          refreshPetStatus();
-          return { ok: false, message: failMsg };
-        }
-        const addedBgmId = savedBgm.id;
-        pet.triggerBgmDisgust();
-        pet.setAudioDiagnostic(`识别为背景配乐，已把《${label}》收进配乐集`, true);
-        showUndoToast(
-          `识别为配乐，已收入配乐集《${label}》`,
-          () => {
-            void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: addedBgmId }).then(() =>
-              refreshPetStatus(),
-            );
-          },
-          vpCentroid
-            ? {
-                label: '改存为音色',
-                onClick: () => {
-                  void sendMessage<{ ok?: boolean; id?: string }>({
-                    type: 'CONVERT_AUDIO_SAMPLE',
-                    direction: 'bgm_to_voiceprint',
-                    sourceId: addedBgmId,
-                    label: vpLabel,
-                    severity: 'block',
-                    embedding: Array.from(vpCentroid),
-                    sourceItemId: item.item_id,
-                  }).then((switched) => {
-                    refreshPetStatus();
-                    if (!switched?.ok || !switched.id) {
-                      pet.setAudioDiagnostic('改存失败，原配乐记录已保留', true);
-                      return;
-                    }
-                    const vpId = switched.id;
-                    pet.setAudioDiagnostic(`已改存「${vpLabel}」到 AI 音色库`, true);
-                    showUndoToast(`已改存至 AI 音色库「${vpLabel}」`, () => {
-                      void sendMessage({ type: 'REMOVE_VOICEPRINT', id: vpId }).then(() =>
-                        refreshPetStatus(),
-                      );
-                    });
-                  });
-                },
-              }
-            : undefined,
-        );
-        refreshPetStatus();
-        return { ok: true, message: `已把《${label}》的配乐收进小窝` };
+        return commitSmartAudioCapture(audioFlowHost, {
+          label,
+          vpLabel,
+          sourceItemId: item.item_id,
+          isLikelySpeechOnly: sample.style.isLikelySpeechOnly,
+          fingerprint: sample.fingerprint,
+          pcmInt16: sample.pcmInt16,
+          vpCentroid,
+          bgmDiagnosticMessage: `识别为背景配乐，已把《${label}》收进配乐集`,
+          bgmSuccessMessage: `已把《${label}》的配乐收进小窝`,
+        });
       },
     };
 
@@ -866,12 +746,57 @@ export default defineContentScript({
         const raw = (card.textContent ?? '').replace(/🎵\s*BGM|藏进小窝/g, '').trim();
         if (raw.length >= 4) return raw.slice(0, 28);
       }
-      return (
-        document
-          .querySelector<HTMLElement>('[data-e2e="video-desc"], [data-e2e="video-title"]')
-          ?.textContent?.trim() ||
-        '抖音视频'
-      );
+      return extractActiveDouyinSlideMeta(video).title;
+    };
+
+    const showFullscreenSkipAlert = (reason: string, allowNextSlide: boolean) => {
+      const existingToast = document.getElementById('afp-voice-toast');
+      if (existingToast) existingToast.remove();
+      const vt = document.createElement('div');
+      vt.id = 'afp-voice-toast';
+      Object.assign(vt.style, {
+        position: 'fixed',
+        right: '24px',
+        bottom: '112px',
+        zIndex: '2147483647',
+        maxWidth: '320px',
+        padding: '8px 12px',
+        borderRadius: '10px',
+        background: 'rgba(24, 24, 30, 0.94)',
+        color: '#fecdd3',
+        fontSize: '12px',
+        border: '1px solid rgba(244, 63, 94, 0.55)',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '10px',
+        pointerEvents: allowNextSlide ? 'auto' : 'none',
+      });
+      const textSpan = document.createElement('span');
+      textSpan.textContent = reason;
+      vt.appendChild(textSpan);
+      if (allowNextSlide) {
+        const skipBtn = document.createElement('button');
+        skipBtn.type = 'button';
+        skipBtn.textContent = '滑走下一个';
+        Object.assign(skipBtn.style, {
+          border: '1px solid rgba(254, 205, 211, 0.45)',
+          background: 'rgba(244, 63, 94, 0.2)',
+          color: '#fff1f2',
+          borderRadius: '6px',
+          padding: '3px 8px',
+          fontSize: '11px',
+          cursor: 'pointer',
+          whiteSpace: 'nowrap',
+        });
+        skipBtn.addEventListener('click', () => {
+          vt.remove();
+          triggerDouyinNextSlide(document);
+          scheduleScan(300);
+        });
+        vt.appendChild(skipBtn);
+      }
+      document.body.appendChild(vt);
+      window.setTimeout(() => vt.remove(), 5000);
     };
 
     const runDouyinVideoBgmCheck = async (
@@ -884,14 +809,18 @@ export default defineContentScript({
       if (bgmCheckInFlight || video.paused || video.ended) return;
       const cardEl = explicitCardEl ?? video.closest<HTMLElement>('[data-afp-douyin-id]') ?? null;
       const cardId = explicitCardId ?? cardEl?.dataset.afpDouyinId ?? '';
-      const srcKey = `${cardId}:${video.currentSrc || video.src || 'dy-video'}`;
+      const slideMeta = cardEl ? null : extractActiveDouyinSlideMeta(video);
+      const srcKey = cardId
+        ? `${cardId}:${video.currentSrc || video.src || 'dy-video'}`
+        : (slideMeta?.slideKey ?? `${video.currentSrc || video.src || 'dy-video'}`);
       if (checkedVideoSrc.get(video) === srcKey) return;
       const attemptsMap = failedAttempts.get(video) ?? new Map<string, number>();
       if ((attemptsMap.get(srcKey) ?? 0) >= 1) return;
       bgmCheckInFlight = true;
 
       try {
-        const pageTitle = explicitTitle?.trim() || extractTitleNearVideo(video);
+        const pageTitle = explicitTitle?.trim() || slideMeta?.title || extractTitleNearVideo(video);
+        const isFullscreenSlide = !cardEl;
         pet.setListening(true, pageTitle);
         if (cardEl) adapter.setCardListening(cardEl, true);
         const wantPcm = enableAudioClap && clapReady && savedBgmCount > 0;
@@ -922,6 +851,7 @@ export default defineContentScript({
           const reason = `触发L1:${sample.style.flags.join('+')}`;
           pet.setAudioDiagnostic(`最近听歌 ${diagBase} → ${reason}`, true);
           pet.triggerBgmDisgust();
+          if (isFullscreenSlide) showFullscreenSkipAlert(reason, true);
           return;
         }
 
@@ -945,6 +875,7 @@ export default defineContentScript({
               const reason = `命中BGM「${match.label ?? 'BGM'}」(${match.score.toFixed(2)})`;
               pet.setAudioDiagnostic(`最近听歌 ${diagBase} → ${reason}`, true);
               pet.triggerBgmDisgust();
+              if (isFullscreenSlide) showFullscreenSkipAlert(reason, true);
               return;
             }
           }
@@ -961,27 +892,7 @@ export default defineContentScript({
               const reason = `命中AI音色「${vpMatch.label ?? 'AI配音'}」${modeTag}(${vpMatch.score.toFixed(2)})`;
               pet.setAudioDiagnostic(`最近听声 ${diagBase} → ${reason}`, true);
               pet.triggerBgmDisgust();
-              const existingToast = document.getElementById('afp-voice-toast');
-              if (existingToast) existingToast.remove();
-              const vt = document.createElement('div');
-              vt.id = 'afp-voice-toast';
-              Object.assign(vt.style, {
-                position: 'fixed',
-                right: '24px',
-                bottom: '112px',
-                zIndex: '2147483647',
-                maxWidth: '300px',
-                padding: '8px 12px',
-                borderRadius: '10px',
-                background: 'rgba(24, 24, 30, 0.94)',
-                color: '#fecdd3',
-                fontSize: '12px',
-                border: '1px solid rgba(244, 63, 94, 0.55)',
-                pointerEvents: 'none',
-              });
-              vt.textContent = reason;
-              document.body.appendChild(vt);
-              window.setTimeout(() => vt.remove(), 4500);
+              showFullscreenSkipAlert(reason, isFullscreenSlide);
               return;
             }
           }
@@ -992,30 +903,55 @@ export default defineContentScript({
       }
     };
 
-    const syncDouyinPlaybackContext = (videos: HTMLVideoElement[]) => {
+    const syncDouyinPlaybackContext = (videos: HTMLVideoElement[]): HTMLVideoElement | null => {
       const url = window.location.href;
       const isDetailUrl = /\/video\/\d+/.test(url) || url.includes('modal_id=');
       const vh = window.innerHeight || 720;
-      const hasFullPlayer = videos.some((v) => {
-        const r = v.getBoundingClientRect();
-        return r.height >= vh * 0.55 && r.width >= 260 && r.bottom > 0 && r.top < vh;
-      });
-      if (!isDetailUrl && !hasFullPlayer) {
+      const activeFullscreen = selectActiveFullscreenVideo(
+        videos.map((v) => {
+          const r = v.getBoundingClientRect();
+          return {
+            ref: v,
+            top: r.top,
+            bottom: r.bottom,
+            width: r.width,
+            height: r.height,
+            paused: v.paused,
+            ended: v.ended,
+            readyState: v.readyState,
+          };
+        }),
+        vh,
+      );
+      if (!isDetailUrl && !activeFullscreen) {
         pet.setActiveVideoContext(null);
-        return;
+        return null;
       }
-      const title =
-        document
-          .querySelector<HTMLElement>('[data-e2e="video-desc"], [data-e2e="video-title"]')
-          ?.textContent?.trim() ||
-        document.title.replace(/\s*-\s*抖音.*$/, '').trim() ||
-        '当前抖音视频';
-      pet.setActiveVideoContext(title);
+      const meta = extractActiveDouyinSlideMeta(activeFullscreen);
+      pet.setActiveVideoContext(meta.title);
+      return activeFullscreen;
     };
 
     const scanPlayingVideos = () => {
       const videos = findAllVideos();
-      syncDouyinPlaybackContext(videos);
+      const activeFullscreen = syncDouyinPlaybackContext(videos);
+      if (activeFullscreen) {
+        if (!activeFullscreen.dataset.afpBgmBound) {
+          activeFullscreen.dataset.afpBgmBound = '1';
+          const trigger = () => {
+            void runDouyinVideoBgmCheck(activeFullscreen);
+          };
+          activeFullscreen.addEventListener('playing', trigger);
+          activeFullscreen.addEventListener('loadeddata', trigger);
+          activeFullscreen.addEventListener('volumechange', () => {
+            if (!activeFullscreen.muted && activeFullscreen.volume > 0) trigger();
+          });
+        }
+        if (!activeFullscreen.paused && !activeFullscreen.ended && activeFullscreen.readyState >= 2) {
+          void runDouyinVideoBgmCheck(activeFullscreen);
+        }
+        return;
+      }
       for (const video of videos) {
         if (!video.dataset.afpBgmBound) {
           video.dataset.afpBgmBound = '1';
@@ -1052,6 +988,24 @@ export default defineContentScript({
       'scroll',
       () => {
         scheduleScan(240);
+      },
+      { passive: true },
+    );
+
+    // Re-sync active full-screen slide promptly on vertical swipe (wheel / Arrow keys).
+    window.addEventListener(
+      'wheel',
+      () => {
+        scheduleScan(280);
+      },
+      { passive: true },
+    );
+    window.addEventListener(
+      'keydown',
+      (ev) => {
+        if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+          scheduleScan(280);
+        }
       },
       { passive: true },
     );
