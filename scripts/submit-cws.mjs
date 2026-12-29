@@ -33,6 +33,7 @@ async function getAccessToken({ clientId, clientSecret, refreshToken }) {
   const res = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    signal: AbortSignal.timeout(30_000),
     body: new URLSearchParams({
       client_id: clientId,
       client_secret: clientSecret,
@@ -51,6 +52,7 @@ async function fetchStatus({ publisherId, extensionId, accessToken }) {
   const url = `https://chromewebstore.googleapis.com/v2/publishers/${encodeURIComponent(publisherId)}/items/${encodeURIComponent(extensionId)}:fetchStatus`;
   const res = await fetch(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(30_000),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -67,6 +69,7 @@ async function uploadZip({ publisherId, extensionId, accessToken, zipBuffer }) {
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/zip',
     },
+    signal: AbortSignal.timeout(90_000),
     body: zipBuffer,
   });
   const data = await res.json().catch(() => ({}));
@@ -84,6 +87,7 @@ async function publishItem({ publisherId, extensionId, accessToken }) {
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
     },
+    signal: AbortSignal.timeout(30_000),
     body: JSON.stringify({ publishType: 'DEFAULT_PUBLISH' }),
   });
   const data = await res.json().catch(() => ({}));

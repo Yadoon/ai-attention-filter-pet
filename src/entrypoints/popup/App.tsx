@@ -82,13 +82,11 @@ export default function App() {
     );
   };
 
-  const handleCycleVoiceprintSeverity = async (
+  const handleSetVoiceprintSeverity = async (
     id: string,
-    current: 'block' | 'penalty' | 'off',
+    severity: 'block' | 'penalty' | 'off',
   ) => {
-    const next: 'block' | 'penalty' | 'off' =
-      current === 'penalty' ? 'block' : current === 'block' ? 'off' : 'penalty';
-    await sendMsg({ type: 'SET_VOICEPRINT_SEVERITY', id, severity: next });
+    await sendMsg({ type: 'SET_VOICEPRINT_SEVERITY', id, severity });
     loadStatus();
   };
 
@@ -115,8 +113,8 @@ export default function App() {
     setBackupMsg({
       text:
         direction === 'pull'
-          ? '⬇️ 正在从 Chrome 云端拉取并合并…'
-          : '🔄 正在拉取云端并合并上传…',
+          ? '正在从 Chrome 云端拉取并合并…'
+          : '正在拉取云端并合并上传…',
     });
     try {
       const res = await sendMsg<SyncNowResponse>({ type: 'SYNC_NOW', direction });
@@ -135,16 +133,16 @@ export default function App() {
           });
         } else if (pulledVecs > 0 || pulledBgm > 0) {
           setBackupMsg({
-            text: `✅ 已从云端拉取 ${pulledVecs} 条样本${pulledBgmText}并合并到本地`,
+            text: `已从云端拉取 ${pulledVecs} 条样本${pulledBgmText}并合并到本地`,
           });
         } else {
           setBackupMsg({
-            text: `✅ 本地已是最新（云端共 ${res.remoteVectors ?? 0} 条样本）`,
+            text: `本地已是最新（云端共 ${res.remoteVectors ?? 0} 条样本）`,
           });
         }
       } else {
         setBackupMsg({
-          text: `✅ 双向同步完成：拉取 ${pulledVecs} 条${pulledBgmText}，云端共 ${res.syncedVectors} 条样本`,
+          text: `双向同步完成：拉取 ${pulledVecs} 条${pulledBgmText}，云端共 ${res.syncedVectors} 条样本`,
         });
       }
       loadStatus();
@@ -352,7 +350,7 @@ export default function App() {
                 className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] bg-orange-500/15 border border-orange-500/35 text-orange-200"
               >
                 <span>
-                  {rule.kind === 'author_block' ? '👤 UP:' : '🚫 '}
+                  {rule.kind === 'author_block' ? 'UP: ' : ''}
                   {rule.value}
                 </span>
                 <button
@@ -390,7 +388,7 @@ export default function App() {
             title="只从 Chrome 云端拉取并智能合并到本地，不会覆盖云端"
             className="rounded-lg px-2.5 py-1.5 text-xs font-medium border border-emerald-500/45 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25 transition cursor-pointer"
           >
-            ⬇️ 从云端拉取
+            从云端拉取
           </button>
           <button
             type="button"
@@ -398,7 +396,7 @@ export default function App() {
             title="先拉取云端合并，再把本地最新数据同步到 Chrome 账号"
             className="rounded-lg px-2.5 py-1.5 text-xs font-medium border border-sky-500/45 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 transition cursor-pointer"
           >
-            🔄 双向同步
+            双向同步
           </button>
         </div>
         <div className="grid grid-cols-2 gap-2">
@@ -468,18 +466,23 @@ export default function App() {
         {(status?.voiceprints ?? []).length > 0 && (
           <div className="max-h-36 overflow-y-auto space-y-1 pt-1 border-t border-slate-800">
             {(status?.voiceprints ?? []).map((vp) => {
-              const badgeCls =
-                vp.severity === 'block'
-                  ? 'border-rose-500/50 bg-rose-500/20 text-rose-200'
-                  : vp.severity === 'penalty'
-                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
-                    : 'border-slate-700 bg-slate-800/60 text-slate-500';
-              const badgeText =
-                vp.severity === 'block'
-                  ? '见声就杀'
-                  : vp.severity === 'penalty'
-                    ? '联合屏蔽'
-                    : '已关闭';
+              const modes: Array<{ key: 'penalty' | 'block' | 'off'; label: string; activeCls: string }> = [
+                {
+                  key: 'penalty',
+                  label: '联合',
+                  activeCls: 'border-amber-500/60 bg-amber-500/20 text-amber-200',
+                },
+                {
+                  key: 'block',
+                  label: '强拦',
+                  activeCls: 'border-rose-500/60 bg-rose-500/20 text-rose-200',
+                },
+                {
+                  key: 'off',
+                  label: '关',
+                  activeCls: 'border-slate-600 bg-slate-700/60 text-slate-300',
+                },
+              ];
               return (
                 <div
                   key={vp.id}
@@ -488,15 +491,21 @@ export default function App() {
                   <span className="truncate text-slate-300" title={vp.label}>
                     {vp.label}
                   </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => void handleCycleVoiceprintSeverity(vp.id, vp.severity)}
-                      title="点击在 联合屏蔽 / 见声就杀 / 已关闭 之间切换"
-                      className={`px-1.5 py-0.5 rounded border text-[10px] cursor-pointer ${badgeCls}`}
-                    >
-                      {badgeText}
-                    </button>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    {modes.map((m) => (
+                      <button
+                        key={m.key}
+                        type="button"
+                        onClick={() => void handleSetVoiceprintSeverity(vp.id, m.key)}
+                        className={`px-1.5 py-0.5 rounded border text-[10px] cursor-pointer ${
+                          vp.severity === m.key
+                            ? m.activeCls
+                            : 'border-slate-800 bg-slate-900 text-slate-500 hover:text-slate-300'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
                     {!vp.isPreset && (
                       <button
                         type="button"
