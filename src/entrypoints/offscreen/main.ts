@@ -38,6 +38,8 @@ import {
   convertAudioSampleAtomic,
   exportPetDataFromDb,
   importPetDataIntoDb,
+  saveBgmFingerprintToDb,
+  saveVoiceprintToDb,
 } from '@/storage/data-ops';
 import {
   decodeQuantizedEmbedding,
@@ -1108,7 +1110,6 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
     }
 
     case 'ADD_BGM_FINGERPRINT': {
-      const id = `bgm:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`;
       let finalEmbedding = msg.embedding;
       let embedder: 'dsp' | 'clap' = 'dsp';
 
@@ -1122,18 +1123,19 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
         }
       }
 
-      await db.bgmFingerprints.put({
-        id,
-        label: msg.label.trim() || '罐头 BGM',
+      const saved = await saveBgmFingerprintToDb(db, {
+        label: msg.label,
         severity: msg.severity ?? 'block',
         embedder,
         embedding: finalEmbedding,
         sourceItemId: msg.sourceItemId,
-        createdAt: Date.now(),
       });
-      clearTombstone('b', id);
+      if (!saved.ok || !saved.id) {
+        return saved;
+      }
+      clearTombstone('b', saved.id);
       await loadStateFromDb();
-      return { ok: true, id, embedder };
+      return saved;
     }
 
     case 'REMOVE_BGM_FINGERPRINT': {
@@ -1204,45 +1206,19 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
     }
 
     case 'ADD_VOICEPRINT': {
-      if (!Array.isArray(msg.embedding) || msg.embedding.length === 0) {
-        return { ok: false };
-      }
-      const now = Date.now();
-      const incoming = l2Normalize(new Float32Array(msg.embedding));
-
-      if (msg.appendToId) {
-        const existing = await db.voiceprints.get(msg.appendToId);
-        if (existing) {
-          const merged = mergeVoiceprintCentroid(
-            new Float32Array(existing.embedding),
-            existing.sampleCount ?? 1,
-            incoming,
-          );
-          await db.voiceprints.update(existing.id, {
-            embedding: Array.from(merged),
-            sampleCount: (existing.sampleCount ?? 1) + 1,
-            updatedAt: now,
-          });
-          await loadStateFromDb();
-          return { ok: true, id: existing.id, sampleCount: (existing.sampleCount ?? 1) + 1 };
-        }
-      }
-
-      const id = `vp:${now}:${Math.random().toString(36).slice(2, 6)}`;
-      await db.voiceprints.put({
-        id,
-        label: msg.label.trim() || 'AI 合成音色',
+      const saved = await saveVoiceprintToDb(db, {
+        label: msg.label,
         severity: msg.severity ?? 'block',
-        embedder: 'dsp',
-        embedding: Array.from(incoming),
-        sampleCount: 1,
+        embedding: msg.embedding,
         sourceItemId: msg.sourceItemId,
-        createdAt: now,
-        updatedAt: now,
+        appendToId: msg.appendToId,
       });
-      clearTombstone('vp', id);
+      if (!saved.ok || !saved.id) {
+        return saved;
+      }
+      clearTombstone('vp', saved.id);
       await loadStateFromDb();
-      return { ok: true, id, sampleCount: 1 };
+      return saved;
     }
 
     case 'REMOVE_VOICEPRINT': {

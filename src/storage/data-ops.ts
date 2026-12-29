@@ -1,4 +1,5 @@
 import { l2Normalize } from '@/engine/l2-vector';
+import { mergeVoiceprintCentroid } from '@/engine/voiceprint';
 import type {
   BgmFingerprintRecord,
   DailyStatRecord,
@@ -32,6 +33,132 @@ export interface PetDatabaseLike {
   bgmFingerprints: TableLike<BgmFingerprintRecord, string>;
   voiceprints: TableLike<VoiceprintRecord, string>;
   transaction<T>(mode: 'r' | 'rw', ...args: unknown[]): Promise<T>;
+}
+
+export interface SaveBgmFingerprintParams {
+  label: string;
+  severity?: 'block' | 'penalty';
+  embedding: number[];
+  embedder?: 'dsp' | 'clap';
+  sourceItemId?: string;
+  now?: number;
+}
+
+export interface SaveBgmFingerprintResult {
+  ok: boolean;
+  id?: string;
+  embedder?: 'dsp' | 'clap';
+  error?: string;
+}
+
+export interface SaveVoiceprintParams {
+  label: string;
+  severity?: 'block' | 'penalty';
+  embedding: number[];
+  sourceItemId?: string;
+  appendToId?: string;
+  now?: number;
+}
+
+export interface SaveVoiceprintResult {
+  ok: boolean;
+  id?: string;
+  sampleCount?: number;
+  error?: string;
+}
+
+/**
+ * Persist a BGM fingerprint record to IndexedDB/Dexie.
+ * Never returns `{ ok: true, id }` unless `put()` actually succeeded.
+ */
+export async function saveBgmFingerprintToDb(
+  database: Pick<PetDatabaseLike, 'bgmFingerprints'>,
+  params: SaveBgmFingerprintParams,
+): Promise<SaveBgmFingerprintResult> {
+  if (
+    !Array.isArray(params.embedding) ||
+    params.embedding.length === 0 ||
+    params.embedding.some((v) => typeof v !== 'number' || !Number.isFinite(v))
+  ) {
+    return { ok: false, error: 'invalid-embedding' };
+  }
+  const now = params.now ?? Date.now();
+  const id = `bgm:${now}:${Math.random().toString(36).slice(2, 6)}`;
+  const embedder: 'dsp' | 'clap' = params.embedder === 'clap' ? 'clap' : 'dsp';
+  try {
+    await database.bgmFingerprints.put({
+      id,
+      label: params.label.trim() || '罐头 BGM',
+      severity: params.severity ?? 'block',
+      embedder,
+      embedding: params.embedding,
+      sourceItemId: params.sourceItemId,
+      createdAt: now,
+    });
+    return { ok: true, id, embedder };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'bgm-put-failed',
+    };
+  }
+}
+
+/**
+ * Persist (or append to) a voiceprint record in IndexedDB/Dexie.
+ * Never returns `{ ok: true, id }` unless the DB write actually succeeded.
+ */
+export async function saveVoiceprintToDb(
+  database: Pick<PetDatabaseLike, 'voiceprints'>,
+  params: SaveVoiceprintParams,
+): Promise<SaveVoiceprintResult> {
+  if (
+    !Array.isArray(params.embedding) ||
+    params.embedding.length === 0 ||
+    params.embedding.some((v) => typeof v !== 'number' || !Number.isFinite(v))
+  ) {
+    return { ok: false, error: 'invalid-embedding' };
+  }
+  const now = params.now ?? Date.now();
+  const incoming = l2Normalize(new Float32Array(params.embedding));
+  try {
+    if (params.appendToId) {
+      const existing = await database.voiceprints.get(params.appendToId);
+      if (existing) {
+        const merged = mergeVoiceprintCentroid(
+          new Float32Array(existing.embedding),
+          existing.sampleCount ?? 1,
+          incoming,
+        );
+        const nextCount = (existing.sampleCount ?? 1) + 1;
+        await database.voiceprints.update(existing.id, {
+          embedding: Array.from(merged),
+          sampleCount: nextCount,
+          updatedAt: now,
+        });
+        return { ok: true, id: existing.id, sampleCount: nextCount };
+      }
+    }
+
+    const id = `vp:${now}:${Math.random().toString(36).slice(2, 6)}`;
+    await database.voiceprints.put({
+      id,
+      label: params.label.trim() || 'AI 合成音色',
+      severity: params.severity ?? 'block',
+      embedder: 'dsp',
+      embedding: Array.from(incoming),
+      sampleCount: 1,
+      sourceItemId: params.sourceItemId,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { ok: true, id, sampleCount: 1 };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'voiceprint-put-failed',
+    };
+  }
 }
 
 export interface ConvertAudioSampleParams {
