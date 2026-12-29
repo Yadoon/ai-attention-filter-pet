@@ -7,6 +7,7 @@ import {
   findAllVideos,
 } from '@/engine/audio-fingerprint';
 import { isClickbaitTitle } from '@/engine/l1-rules';
+import { computeVoiceprintCentroid } from '@/engine/voiceprint';
 import type { NormalizedItem } from '@/types/item';
 import type {
   EvaluateBatchResponse,
@@ -15,6 +16,7 @@ import type {
   FeedItemResponse,
   ImportDataResponse,
   MatchBgmResponse,
+  MatchVoiceprintResponse,
   PetDataBackup,
   PetStatus,
   SyncNowResponse,
@@ -129,6 +131,7 @@ export default defineContentScript({
     let lastBackend: PetStatus['backend'] | null = null;
     let debugMode = false;
     let enableAudioStyleGuard = true;
+    let enableVoiceprintGuard = true;
     let enableAudioClap = false;
     let clapReady = false;
     let savedBgmCount = 0;
@@ -229,6 +232,7 @@ export default defineContentScript({
             lastBackend = status.backend;
             debugMode = status.config.debugMode ?? false;
             enableAudioStyleGuard = status.config.enableAudioStyleGuard ?? true;
+            enableVoiceprintGuard = status.config.enableVoiceprintGuard ?? true;
             enableAudioClap = status.config.enableAudioClap ?? false;
             clapReady = Boolean(status.clapReady);
             savedBgmCount = status.bgmFingerprints?.length ?? 0;
@@ -259,6 +263,9 @@ export default defineContentScript({
         }
         if (typeof patch.enableAudioStyleGuard === 'boolean') {
           enableAudioStyleGuard = patch.enableAudioStyleGuard;
+        }
+        if (typeof patch.enableVoiceprintGuard === 'boolean') {
+          enableVoiceprintGuard = patch.enableVoiceprintGuard;
         }
         if (typeof patch.enableAudioClap === 'boolean') {
           enableAudioClap = patch.enableAudioClap;
@@ -419,6 +426,48 @@ export default defineContentScript({
         await sendMessage({ type: 'SET_BGM_SEVERITY', id, severity });
         refreshPetStatus();
       },
+      onCaptureVoiceprint: async (severity, onProgress) => {
+        const activeVideo = findActivePlayingVideo();
+        if (!activeVideo) {
+          return { ok: false, message: '未检测到视频播放器，请在红薯视频页或视频笔记中操作' };
+        }
+        pet.setListening(true);
+        const sample = await sampleXhsVideo(activeVideo, false, onProgress, (bars) =>
+          pet.updateListeningSpectrum(bars),
+        ).finally(() => {
+          pet.setListening(false);
+        });
+        if (!sample?.voiceWindows || sample.voiceWindows.length === 0) {
+          return { ok: false, message: '未检测到清晰人声：请确保视频正在口播且有声音' };
+        }
+        const centroid = computeVoiceprintCentroid(
+          sample.voiceWindows.map((w) => new Float32Array(w)),
+        );
+        if (!centroid) {
+          return { ok: false, message: '人声声纹提取失败，请换一段口播重试' };
+        }
+        const label =
+          document.querySelector<HTMLElement>('.title, #detail-title')?.textContent?.trim().slice(0, 10) ||
+          '小红书AI音色';
+        const addVpRes = await sendMessage<{ ok?: boolean; id?: string }>({
+          type: 'ADD_VOICEPRINT',
+          label: `AI音色·${label}`,
+          severity,
+          embedding: Array.from(centroid),
+        });
+        pet.triggerBgmDisgust();
+        refreshPetStatus();
+        const tag = severity === 'penalty' ? '联合屏蔽' : '见声就杀';
+        if (addVpRes?.id) {
+          const addedId = addVpRes.id;
+          showUndoToast(`已记住「AI音色·${label}」(${tag})`, () => {
+            void sendMessage({ type: 'REMOVE_VOICEPRINT', id: addedId }).then(() =>
+              refreshPetStatus(),
+            );
+          });
+        }
+        return { ok: true, message: `已记住「AI音色·${label}」(${tag})` };
+      },
       onSetVoiceprintSeverity: async (id, severity) => {
         await sendMessage({ type: 'SET_VOICEPRINT_SEVERITY', id, severity });
         refreshPetStatus();
@@ -541,7 +590,66 @@ export default defineContentScript({
           return { ok: false, message: msg };
         }
         const label = item.title.trim().slice(0, 14) || '小红书BGM';
-        await sendMessage({
+        const vpLabel = item.author_name
+          ? `AI音色·${item.author_name.slice(0, 8)}`
+          : `AI音色·${label.slice(0, 8)}`;
+        const vpCentroid =
+          sample.voiceWindows && sample.voiceWindows.length > 0
+            ? computeVoiceprintCentroid(sample.voiceWindows.map((w) => new Float32Array(w)))
+            : null;
+
+        if (sample.style.isLikelySpeechOnly && vpCentroid) {
+          const addVpRes = await sendMessage<{ ok?: boolean; id?: string }>({
+            type: 'ADD_VOICEPRINT',
+            label: vpLabel,
+            severity: 'block',
+            embedding: Array.from(vpCentroid),
+            sourceItemId: item.item_id,
+          });
+          pet.triggerBgmDisgust();
+          pet.setAudioDiagnostic(`识别为人声口播，已收录「${vpLabel}」到 AI 音色库`, true);
+          if (addVpRes?.id) {
+            const addedVpId = addVpRes.id;
+            showUndoToast(
+              `识别为人声，已收入 AI 音色库「${vpLabel}」`,
+              () => {
+                void sendMessage({ type: 'REMOVE_VOICEPRINT', id: addedVpId }).then(() =>
+                  refreshPetStatus(),
+                );
+              },
+              {
+                label: '改存为配乐',
+                onClick: () => {
+                  void sendMessage<{ ok?: boolean; id?: string }>({
+                    type: 'CONVERT_AUDIO_SAMPLE',
+                    direction: 'voiceprint_to_bgm',
+                    sourceId: addedVpId,
+                    label,
+                    severity: 'block',
+                    embedding: Array.from(sample.fingerprint),
+                    pcmInt16: sample.pcmInt16,
+                    sourceItemId: item.item_id,
+                  }).then((switched) => {
+                    refreshPetStatus();
+                    if (switched?.ok && switched.id) {
+                      const bgmId = switched.id;
+                      pet.setAudioDiagnostic(`已改存《${label}》到配乐集`, true);
+                      showUndoToast(`已改存至配乐集《${label}》`, () => {
+                        void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: bgmId }).then(() =>
+                          refreshPetStatus(),
+                        );
+                      });
+                    }
+                  });
+                },
+              },
+            );
+          }
+          refreshPetStatus();
+          return { ok: true, message: `已识别为人声，收入 AI 音色库「${vpLabel}」` };
+        }
+
+        const addBgmRes = await sendMessage<{ ok?: boolean; id?: string }>({
           type: 'ADD_BGM_FINGERPRINT',
           label,
           severity: 'block',
@@ -550,7 +658,45 @@ export default defineContentScript({
           sourceItemId: item.item_id,
         });
         pet.triggerBgmDisgust();
-        pet.setAudioDiagnostic(`已把卡片《${label}》的配乐收进小窝`, true);
+        pet.setAudioDiagnostic(`识别为背景配乐，已把《${label}》收进配乐集`, true);
+        if (addBgmRes?.id) {
+          const addedBgmId = addBgmRes.id;
+          showUndoToast(
+            `识别为配乐，已收入配乐集《${label}》`,
+            () => {
+              void sendMessage({ type: 'REMOVE_BGM_FINGERPRINT', id: addedBgmId }).then(() =>
+                refreshPetStatus(),
+              );
+            },
+            vpCentroid
+              ? {
+                  label: '改存为音色',
+                  onClick: () => {
+                    void sendMessage<{ ok?: boolean; id?: string }>({
+                      type: 'CONVERT_AUDIO_SAMPLE',
+                      direction: 'bgm_to_voiceprint',
+                      sourceId: addedBgmId,
+                      label: vpLabel,
+                      severity: 'block',
+                      embedding: Array.from(vpCentroid),
+                      sourceItemId: item.item_id,
+                    }).then((switched) => {
+                      refreshPetStatus();
+                      if (switched?.ok && switched.id) {
+                        const vpId = switched.id;
+                        pet.setAudioDiagnostic(`已改存「${vpLabel}」到 AI 音色库`, true);
+                        showUndoToast(`已改存至 AI 音色库「${vpLabel}」`, () => {
+                          void sendMessage({ type: 'REMOVE_VOICEPRINT', id: vpId }).then(() =>
+                            refreshPetStatus(),
+                          );
+                        });
+                      }
+                    });
+                  },
+                }
+              : undefined,
+          );
+        }
         refreshPetStatus();
         return { ok: true, message: `已把《${label}》的配乐收进小窝` };
       },
@@ -620,7 +766,7 @@ export default defineContentScript({
     const failedAttempts = new WeakMap<HTMLVideoElement, Map<string, number>>();
 
     const runXhsVideoBgmCheck = async (video: HTMLVideoElement) => {
-      if (!enableAudioStyleGuard && savedBgmCount === 0) return;
+      if (!enableAudioStyleGuard && !enableVoiceprintGuard && savedBgmCount === 0) return;
       if (bgmCheckInFlight || video.paused || video.ended) return;
       const srcKey = video.currentSrc || video.src || 'inline-video';
       if (checkedVideoSrc.get(video) === srcKey) return;
@@ -629,15 +775,18 @@ export default defineContentScript({
       bgmCheckInFlight = true;
 
       try {
+        const cardEl = video.closest<HTMLElement>('section.note-item, [data-afp-xhs-id]');
         const pageTitle =
           document.querySelector<HTMLElement>('#detail-title, .note-content .title, .title')?.textContent?.trim() ||
           '小红书视频';
         pet.setListening(true, pageTitle);
+        if (cardEl) adapter.setCardListening(cardEl, true);
         const wantPcm = enableAudioClap && clapReady && savedBgmCount > 0;
         const sample = await sampleXhsVideo(video, wantPcm, undefined, (bars) =>
           pet.updateListeningSpectrum(bars),
         ).finally(() => {
           pet.setListening(false);
+          if (cardEl) adapter.setCardListening(cardEl, false);
         });
         if (!sample) {
           attemptsMap.set(srcKey, (attemptsMap.get(srcKey) ?? 0) + 1);
@@ -656,7 +805,7 @@ export default defineContentScript({
         }
 
         let matchInfo = '';
-        if (savedBgmCount > 0) {
+        if (savedBgmCount > 0 && !sample.style.isLikelySpeechOnly) {
           const match = await sendMessage<MatchBgmResponse>({
             type: 'MATCH_BGM_FINGERPRINT',
             embedding: Array.from(sample.fingerprint),
@@ -675,6 +824,43 @@ export default defineContentScript({
               const reason = `命中BGM「${match.label ?? 'BGM'}」(${match.score.toFixed(2)})`;
               pet.setAudioDiagnostic(`最近听歌 ${diagBase} → ${reason}`, true);
               pet.triggerBgmDisgust();
+              return;
+            }
+          }
+        }
+        if (enableVoiceprintGuard && sample.voiceWindows && sample.voiceWindows.length > 0) {
+          const vpMatch = await sendMessage<MatchVoiceprintResponse>({
+            type: 'MATCH_VOICEPRINT',
+            windows: sample.voiceWindows,
+            title: pageTitle,
+          });
+          if (vpMatch?.ok && vpMatch.matched) {
+            if (vpMatch.severity === 'block' || vpMatch.escalatedByRhetoric) {
+              const modeTag = vpMatch.escalatedByRhetoric ? '+伪因果话术' : '';
+              const reason = `命中AI音色「${vpMatch.label ?? 'AI配音'}」${modeTag}(${vpMatch.score.toFixed(2)})`;
+              pet.setAudioDiagnostic(`最近听声 ${diagBase} → ${reason}`, true);
+              pet.triggerBgmDisgust();
+              const existingToast = document.getElementById('afp-voice-toast');
+              if (existingToast) existingToast.remove();
+              const vt = document.createElement('div');
+              vt.id = 'afp-voice-toast';
+              Object.assign(vt.style, {
+                position: 'fixed',
+                right: '24px',
+                bottom: '112px',
+                zIndex: '2147483647',
+                maxWidth: '300px',
+                padding: '8px 12px',
+                borderRadius: '10px',
+                background: 'rgba(24, 24, 30, 0.94)',
+                color: '#fecdd3',
+                fontSize: '12px',
+                border: '1px solid rgba(244, 63, 94, 0.55)',
+                pointerEvents: 'none',
+              });
+              vt.textContent = reason;
+              document.body.appendChild(vt);
+              window.setTimeout(() => vt.remove(), 4500);
               return;
             }
           }
